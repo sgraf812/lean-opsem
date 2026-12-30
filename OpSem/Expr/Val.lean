@@ -26,21 +26,28 @@ inductive Decl where
   | ctor (numParams numFields : Nat)
   | prim (arity : Nat) (run : List Val → Option Val)
 
-/-- The constructor of `v` and its fields, for a case distinction on the constructors `ks`. -/
-def view (ks : List (Name × Nat)) : Val → Option (Name × List Val)
+def byteVal (b : UInt8) : Val :=
+  .data ``UInt8.ofBitVec [.data ``BitVec.ofFin [.data ``Fin.mk [.lit (.natVal b.toNat), .erased]]]
+
+/-- The constructor of `v` and its fields. -/
+def asData : Val → Option (Name × List Val)
   | .data k vs => some (k, vs)
   | .lit (.natVal 0) => some (``Nat.zero, [])
   | .lit (.natVal (n + 1)) => some (``Nat.succ, [.lit (.natVal n)])
   | .lit (.strVal s) => some (``String.ofByteArray, [.lit (.byteArrayVal s.toUTF8), .erased])
-  | .erased => match ks with
-    | [(k, n)] => some (k, List.replicate n .erased)
-    | _ => none
+  | .lit (.byteArrayVal bs) => some (``ByteArray.mk, [.data ``Array.mk
+      [bs.data.toList.foldr (fun b v => .data ``List.cons [byteVal b, v]) (.data ``List.nil [])]])
   | _ => none
+
+/-- The constructor of `v` and its fields, for a case distinction on the constructors `ks`. -/
+def view (ks : List (Name × Nat)) (v : Val) : Option (Name × List Val) :=
+  match v, ks with
+  | .erased, [(k, n)] => some (k, List.replicate n .erased)
+  | v, _ => asData v
 
 def field (i : Nat) : Val → Option Val
   | .erased => some .erased
-  | .data _ vs => vs[i]?
-  | _ => none
+  | v => do (← asData v).2[i]?
 
 /-- The constructor or primitive `c`, applied to `args`. -/
 def construct (d : Decl) (c : Name) (args : List Val) : Option Val :=

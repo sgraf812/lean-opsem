@@ -30,6 +30,8 @@ def prims (L : Lang V D B) : List (Name × D) :=
    (``Nat.beq, op fun a b => bool (a == b)), (``Nat.ble, op fun a b => bool (a.ble b)),
    (``Nat.decEq, dec (· == ·)), (``Nat.decLt, dec Nat.blt), (``Nat.decLe, dec Nat.ble),
    (``Quot.mk, L.ctor 2 1), (``lcUnreachable, L.prim 0 fun _ => none),
+   (``ByteArray.data, L.prim 1 fun | [v] => L.field 0 v | _ => none),
+   (``String.toByteArray, L.prim 1 fun | [v] => L.field 0 v | _ => none),
    (``Quot.lcInv, L.prim 3 fun | [_, _, q] => L.field 0 q | _ => none)]
 
 /-- `fun α r β f h q => f (Quot.lcInv q)`. -/
@@ -64,7 +66,7 @@ def lcnfBody (c : Name) : MetaM (Option LCNF.Pure.Fn) := do
 partial def codeConsts (s : NameSet) : Code .pure → NameSet
   | .let d k => codeConsts (match d.value with | .const c .. => s.insert c | _ => s) k
   | .fun (.mk _ _ _ _ b) k | .jp (.mk _ _ _ _ b) k => codeConsts (codeConsts s b) k
-  | .cases (.mk _ _ _ alts) => alts.foldl (init := s) fun
+  | .cases (.mk T _ _ alts) => alts.foldl (init := s.insert T) fun
     | s, .alt k _ c _ => codeConsts (s.insert k) c
     | s, .default c => codeConsts s c
   | _ => s
@@ -115,7 +117,11 @@ def runBoth (c : Name) (fuel : Nat := 10000) : MetaM (Run Expr.Val × Run LCNF.P
   for c in Δ.toList.flatMap fun (_, d) => Expr.lang.uses d do
     if let some e ← elim? c then es := es.insert c e
   let Γ ← reach LCNF.Pure.lang lcnfBody roots
-  return (Expr.eval ⟨Δ.find?, es.find?⟩ fuel (.const c []) {}, LCNF.Pure.const Γ.find? fuel c)
+  let mut ts : NameMap (List (Name × Nat)) := {}
+  for T in Γ.toList.flatMap fun (_, d) => LCNF.Pure.lang.uses d do
+    if (← getEnv).find? T matches some (.inductInfo _) then
+      if let some e ← elim? (mkCasesOnName T) then ts := ts.insert T e.ctors
+  return (Expr.eval ⟨Δ.find?, es.find?⟩ fuel (.const c []) {}, LCNF.Pure.const ⟨Γ.find?, fun T => (ts.find? T).getD []⟩ fuel c)
 
 partial def Expr.Val.show : Val → String
   | .erased => "◾" | .lit (.natVal n) => toString n | .lit (.strVal s) => toString (repr s) | .lit _ => "lit"

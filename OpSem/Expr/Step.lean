@@ -32,9 +32,9 @@ inductive Step : State → State → Prop
   | forallE : Step (.eval (.forallE x t b bi) ρ K) (.ret .erased K)
   | mvar : Step (.eval (.mvar m) ρ K) (.ret .erased K)
   | mdata : Step (.eval (.mdata m e) ρ K) (.eval e ρ K)
-  | delta : Δ.elimApp? (.const c us) = none → Δ.decl c = some (.defn b) →
+  | delta : Δ.decl c = some (.defn b) →
       Step (.eval (.const c us) ρ K) (.eval b {} K)
-  | const : Δ.elimApp? (.const c us) = none → Δ.decl c = some d → construct d c [] = some v →
+  | const : Δ.decl c = some d → construct d c [] = some v →
       Step (.eval (.const c us) ρ K) (.ret v K)
   | app : Δ.elimApp? (.app f a) = none → Step (.eval (.app f a) ρ K) (.eval f ρ (.arg a ρ :: K))
   | arg : Step (.ret f (.arg a ρ :: K)) (.eval a ρ (.fn f :: K))

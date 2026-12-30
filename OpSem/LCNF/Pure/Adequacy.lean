@@ -45,11 +45,11 @@ theorem runs : ∀ n,
           split
           · exact .step (.jmp h h' ‹_›) (h₁ ..)
           · no_step
-      · rename_i x alts
+      · rename_i T _ x alts
         match h : σ x with
         | none => no_step
         | some v =>
-        match hv : view (altCtors alts.toList) v with
+        match hv : view (Γ.ctors T) v with
         | none => simp only [hv, Run.lift_some, Run.lift_none, Run.ok_bind, Run.stuck_bind]; no_step
         | some (k, vs) =>
         match ha : altFor k alts.toList with
@@ -87,7 +87,7 @@ theorem runs : ∀ n,
           show Runs _ _ _ _ _ (const Γ n c >>= fun f => applyN Γ n f vs)
           exact .step (.constApp h') (.bind (h₃ ..) fun f => h₅ ..)
     · rw [const.eq_def]; dsimp only
-      match h : Γ c with
+      match h : Γ.decl c with
       | none => no_step
       | some (.defn ([], b)) => exact .step (.delta h) (h₁ ..)
       | some (.defn (p :: ps, b)) => exact .step (.lam h) .ret
@@ -108,7 +108,7 @@ theorem runs : ∀ n,
         | [] => exact (hne rfl).elim
         | q :: ps => exact .step .more .ret
       · rename_i c as
-        match h : Γ c with
+        match h : Γ.decl c with
         | none => no_step
         | some d =>
           match h' : construct d c (as ++ [a]) with

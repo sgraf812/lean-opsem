@@ -15,7 +15,7 @@ def joined : Code .pure :=
     (.let (l 3 (.const `Pair [] #[.fvar (v 2), .fvar (v 2)])) (.return (v 3)))) <|
   .let (l 4 (.lit (.nat 3))) <| .jmp (v 1) #[.fvar (v 4)]
 
-example : LCNF.Pure.eval (fun c => if c = `Pair then some (.ctor 0 2) else none) (n + 9) joined (fun _ => none) =
+example : LCNF.Pure.eval ⟨fun c => if c = `Pair then some (.ctor 0 2) else none, fun _ => []⟩ (n + 9) joined (fun _ => none) =
     .ok (.data `Pair [.lit (.nat 3), .lit (.nat 3)]) := rfl
 
 example : Expr.apply Δ (n + 1) .erased a = .ok .erased := rfl
@@ -173,6 +173,48 @@ def dv := spin 0
 /-- info: timeout -/
 #guard_msgs in
 #opsem_eval dv
+
+def bytes1 : Nat := match b"AB" with | ⟨_⟩ => 3
+/-- info: 3 -/
+#guard_msgs in
+#opsem_eval bytes1
+elab "byteProj" : term => return .proj ``ByteArray 0 (.lit (.byteArrayVal "AB".toUTF8))
+def bytes2 : Nat := match (byteProj : Array UInt8) with | ⟨[_, ⟨⟨n, _⟩⟩]⟩ => n | _ => 0
+/-- info: 66 -/
+#guard_msgs in
+#opsem_eval bytes2
+def sparseList (xs : List Nat) : Nat := match xs with | _ :: _ :: _ => 7 | _ => 0
+def sparse1 := sparseList [1, 2] + 10 * sparseList [1]
+/-- info: 7 -/
+#guard_msgs in
+#opsem_eval sparse1
+def sparseEsc : List (Nat → Nat) := [fun n => match n with | 0 => 1 | 5 => 2 | _ => 3]
+def sparse2 := match sparseEsc with | f :: _ => f 0 + 10 * f 5 + 100 * f 6 | _ => 0
+/-- info: 321 -/
+#guard_msgs in
+#opsem_eval sparse2
+inductive Term where | var (n : Nat) | app (f a : Term) | lam (b : Term)
+def Term.size : Term → Nat | app f a => f.size + a.size | lam b => b.size + 1 | _ => 1
+def sparse3 := match Term.app (.lam (.var 0)) (.var 3) with | .app (.lam _) a => a.size + 5 | _ => 0
+/-- info: 6 -/
+#guard_msgs in
+#opsem_eval sparse3
+elab "strProj" : term => return .proj ``String 0 (mkStrLit "a")
+def bytes3 : ByteArray := strProj
+/-- info: lit -/
+#guard_msgs in
+#opsem_eval bytes3
+unsafe def erasedBool : Nat := match (unsafeCast True : Bool) with | true => 1 | _ => 2
+/-- info: stuck -/
+#guard_msgs in
+#opsem_eval erasedBool
+
+/-- `let x₁ := ◾; cases x₁ | _ => x₂`, where `x₁ : T` -/
+def erasedDefault (T : Name) (ks : List (Name × Nat)) : Run LCNF.Pure.Val :=
+  LCNF.Pure.eval ⟨fun _ => none, fun _ => ks⟩ 9 (.let (l 1 .erased) (.cases (.mk T (.sort 0) (v 1)
+    #[.default (.return (v 2))]))) fun _ => some (.lit (.nat 2))
+example : erasedDefault ``PUnit [(``PUnit.unit, 0)] = .ok (.lit (.nat 2)) := rfl
+example : erasedDefault ``Bool [(``false, 0), (``true, 0)] = .stuck := rfl
 
 end Examples
 

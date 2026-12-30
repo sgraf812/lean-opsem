@@ -20,8 +20,8 @@ def eval (fuel : Nat) (c : Code .pure) (σ : Env) : Run Val :=
     let .clo σ' (ps, b) ← σ j | .stuck
     let vs ← Env.args σ as
     if vs.length = ps.length then eval n b (Env.bind σ' ps vs) else .stuck
-  | .cases (.mk _ _ x alts) => do
-    let (k, vs) ← view (altCtors alts.toList) (← σ x)
+  | .cases (.mk T _ x alts) => do
+    let (k, vs) ← view (Γ.ctors T) (← σ x)
     let (ps, b) ← altFor k alts.toList
     eval n b (Env.bind σ ps vs)
   | .return x => σ x
@@ -44,7 +44,7 @@ def const (fuel : Nat) (c : Name) : Run Val :=
   match fuel with
   | 0 => .timeout
   | n + 1 =>
-  do match ← Γ c with
+  do match ← Γ.decl c with
   | .defn ([], b) => eval n b (fun _ => none)
   | .defn f => return .clo (fun _ => none) f
   | d => construct d c []
@@ -58,7 +58,7 @@ def apply (fuel : Nat) (f a : Val) : Run Val :=
   | .erased => return .erased
   | .clo σ ([p], b) => eval n b (Env.set σ p a)
   | .clo σ (p :: ps, b) => return .clo (Env.set σ p a) (ps, b)
-  | .pap c as => do construct (← Γ c) c (as ++ [a])
+  | .pap c as => do construct (← Γ.decl c) c (as ++ [a])
   | _ => .stuck
 
 def applyN (fuel : Nat) (f : Val) (as : List Val) : Run Val :=

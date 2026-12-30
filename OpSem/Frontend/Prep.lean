@@ -4,6 +4,21 @@ open Lean Meta Lean.Compiler.LCNF
 
 namespace OpSem
 
+/-- A sparse `casesOn` with all its arguments as a `casesOn`: each constructor without its own
+alternative gets the default alternative. -/
+def fullCasesOn (info : SparseCasesOnInfo) (us : List Level) (as : Array Expr) : MetaM Expr := do
+  let alts := as.extract (info.majorPos + 1) info.arity
+  let other ← mkAppM' alts.back! #[.app (.const ``lcProof []) (← whnf (← inferType alts.back!)).bindingDomain!]
+  let mut e := mkAppN (.const (mkCasesOnName info.indName) us) (as.extract 0 (info.majorPos + 1))
+  for k in (← getConstInfoInduct info.indName).ctors do
+    let minor ← match info.insterestingCtors.idxOf? k with
+      | some i => pure alts[i]!
+      | none =>
+        let .forallE _ t _ _ ← whnf (← inferType e) | throwError "{k}"
+        forallBoundedTelescope t (← getConstInfoCtor k).numFields fun xs _ => mkLambdaFVars xs other
+    e := .app e minor
+  return mkAppN e (as.extract info.arity as.size)
+
 /-- The rewrites that `toLCNF` applies to an application of the constant `c`: matchers and other
 derived eliminators unfold, `@[csimp]` lemmas replace, `@[macro_inline]` definitions unfold. -/
 def rewriteHead? (c : Name) (us : List Level) (as : Array Expr) : MetaM (Option Expr) := do
@@ -11,6 +26,11 @@ def rewriteHead? (c : Name) (us : List Level) (as : Array Expr) : MetaM (Option 
   let unfold := return some ((← getConstInfo c).instantiateValueLevelParams! us |>.beta as)
   if let some c' := Compiler.isUnsafeRecName? c then return some (mkAppN (.const c' us) as)
   if isMatcherCore env c || isMatcherLikeCore env c then return ← unfold
+  if let some info ← getSparseCasesOnInfo c then
+    if as.size < info.arity then
+      let e := mkAppN (.const c us) as
+      return some (← forallBoundedTelescope (← inferType e) (info.arity - as.size) fun xs _ => mkLambdaFVars xs (mkAppN e xs))
+    return some (← fullCasesOn info us as)
   if isCasesOnLike env c && !isCasesOnRecursor env c then return ← unfold
   if let some f ← Compiler.CSimp.replaceConstant? env (.const c us) then return some (mkAppN f as)
   if Compiler.hasMacroInlineAttribute env c then return ← unfold

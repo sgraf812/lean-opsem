@@ -14,9 +14,17 @@ theorem Decls.elimApp?_eq_none {e : Expr} (h : ∀ c us, e.getAppFn ≠ .const c
   · exact absurd ‹_› (h _ _)
   · rfl
 
+theorem Decls.elimApp?_const : Δ.elimApp? (.const c us) = none := by
+  have : (Expr.const c us).getAppArgs.toList = [] := by
+    apply List.eq_nil_of_length_eq_zero
+    rw [Array.length_toList]
+    rfl
+  simp [Decls.elimApp?, Lean.Expr.getAppFn, this]
+
 local macro "no_elim" : tactic => `(tactic| exact Decls.elimApp?_eq_none (by intro _ _; simp [Lean.Expr.getAppFn]))
 
 theorem Step.det (h : Step Δ s t) (h' : Step Δ s u) : t = u := by
+  have := @Decls.elimApp?_const Δ
   have a {i} : Δ.elimApp? (.bvar i) = none := by no_elim
   have b {i} : Δ.elimApp? (.fvar i) = none := by no_elim
   have c {i} : Δ.elimApp? (.lit i) = none := by no_elim
@@ -85,15 +93,15 @@ theorem eval_runs : ∀ n,
         · rename_i c us
           match h : Δ.decl c with
           | none => no_step
-          | some (.defn b) => exact .step (.delta he h) (h₁ ..)
+          | some (.defn b) => exact .step (.delta h) (h₁ ..)
           | some (.ctor p f) =>
             match h' : construct (.ctor p f) c [] with
             | none => simp only [h', Run.lift_some, Run.lift_none, Run.ok_bind]; no_step
-            | some v => simp only [h', Run.lift_some, Run.ok_bind]; exact .step (.const he h h') .ret
+            | some v => simp only [h', Run.lift_some, Run.ok_bind]; exact .step (.const h h') .ret
           | some (.prim p f) =>
             match h' : construct (.prim p f) c [] with
             | none => simp only [h', Run.lift_some, Run.lift_none, Run.ok_bind]; no_step
-            | some v => simp only [h', Run.lift_some, Run.ok_bind]; exact .step (.const he h h') .ret
+            | some v => simp only [h', Run.lift_some, Run.ok_bind]; exact .step (.const h h') .ret
         · exact .step (.app he) (.bind (h₁ ..) fun f => .trans ⟨1, .head .arg .refl⟩ (.bind (h₁ ..) fun a => h₂ ..))
     · rw [apply.eq_def]; dsimp only
       split
