@@ -26,6 +26,7 @@ namespace Runs
 @[grind .] theorem zero : Runs r final ret 0 κ s .timeout := ⟨0, s, Nat.le_refl _, .refl _⟩
 @[grind .] theorem ok : Runs r final ret n κ (ret v κ) (.ok v) := ⟨0, .refl _⟩
 theorem stuck (h : Normal r s) (h' : final s = false) : Runs r final ret n κ s .stuck := ⟨s, ⟨0, .refl _⟩, h, h'⟩
+grind_pattern stuck => Runs r final ret n κ s .stuck
 
 theorem trans (h : Steps r s t) (h' : Runs r final ret n κ t x) : Runs r final ret n κ s x := by
   obtain ⟨i, h⟩ := h
@@ -50,9 +51,11 @@ theorem bind {f : V → Run V} (h : Runs r final ret n κ' s x)
   | .ok v, h => simpa using trans h (h' v rfl)
   | .stuck, h => rw [Run.stuck_bind]; exact h
   | .timeout, h => rw [Run.timeout_bind]; exact h
+grind_pattern bind => Runs r final ret n κ' s x, Runs r final ret n κ s (x >>= f)
 
 theorem or_normal_or_step : Runs r final ret n κ s x ∨ Normal r s ∨ ∃ t, r s t :=
   .inr (Classical.em (Reducible r s)).symm
+grind_pattern or_normal_or_step => Runs r final ret n κ s x
 
 variable (det : Deterministic r) (hf : ∀ {s}, final s → Normal r s) (hk : ∀ v, final (ret v κ))
 include det hf hk
@@ -81,9 +84,5 @@ theorem safe_iff {x : Nat → Run V} (h : ∀ n, Runs r final ret n κ s (x n)) 
     | .timeout, ⟨_, _, h₃, h⟩ => have := (h.le_normal det hn h₁).1; omega
 
 end Runs
-
-grind_pattern Runs.stuck => Runs r final ret n κ s .stuck
-grind_pattern Runs.or_normal_or_step => Runs r final ret n κ s x
-grind_pattern Runs.bind => Runs r final ret n κ' s x, Runs r final ret n κ s (x >>= f)
 
 end OpSem

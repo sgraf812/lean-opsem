@@ -63,6 +63,8 @@ def Decl.apply? (d : Decl) (c : Name) (args : List Val) : Option Val :=
   | .prim n run => if args.length < n then some (.pap c args)
     else if args.length = n then run args else none
 
+@[simp, grind =] theorem Decl.apply?_defn : (Decl.defn f).apply? c args = none := rfl
+
 /-- `ctors T` lists the constructors of the type `T` with their numbers of fields. -/
 structure Decls where
   decls : Name → Option Decl

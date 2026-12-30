@@ -13,45 +13,12 @@ namespace OpSem
 namespace LCNF.Pure
 variable {Γ : Decls}
 
-attribute [grind cases] Step
-
-theorem Step.not_normal (h : Step Γ s t) (h' : Normal (Step Γ) s) : False := h'.not_rel h
 theorem Step.runs_silent (h : Step Γ s t) (h' : Runs (Step Γ) final ret n κ t x) :
     Runs (Step Γ) final ret n κ s x := .silent h h'
 theorem Step.runs_step (h : Step Γ s t) (h' : Runs (Step Γ) final ret n κ t x) :
     Runs (Step Γ) final ret (n + 1) κ s x := .step h h'
-grind_pattern Step.not_normal => Normal (Step Γ) s, Step Γ s t
 grind_pattern Step.runs_silent => Runs (Step Γ) final ret n κ s x, Step Γ s t
 grind_pattern Step.runs_step => Runs (Step Γ) final ret (n + 1) κ s x, Step Γ s t
-
-grind_pattern Step.letE => Normal (Step Γ) (State.eval (.let d k) σ κ)
-grind_pattern Step.zeta => Normal (Step Γ) (State.ret v (.letE x k σ :: κ))
-grind_pattern Step.fun => Normal (Step Γ) (State.eval (.fun (.mk f n ps t b) k) σ κ)
-grind_pattern Step.jp => Normal (Step Γ) (State.eval (.jp (.mk f n ps t b) k) σ κ)
-grind_pattern Step.jmp => Normal (Step Γ) (State.eval (.jmp j as) σ κ), some (Val.clo σ' (ps, b)), some vs
-grind_pattern Step.iota => Normal (Step Γ) (State.eval (.cases (.mk T t x alts)) σ κ), some v, some ((ps, b), vs)
-grind_pattern Step.return => Normal (Step Γ) (State.eval (.return x) σ κ), some v
-grind_pattern Step.erased => Normal (Step Γ) (State.evalLet .erased σ κ)
-grind_pattern Step.lit => Normal (Step Γ) (State.evalLet (.lit l) σ κ)
-grind_pattern Step.proj => Normal (Step Γ) (State.evalLet (.proj S i x) σ κ), some v, some w
-grind_pattern Step.app => Normal (Step Γ) (State.evalLet (.fvar f as) σ κ), some v, some vs
-grind_pattern Step.constApp => Normal (Step Γ) (State.evalLet (.const c us as) σ κ), some vs
-grind_pattern Step.delta => Normal (Step Γ) (State.const c κ), some (Decl.defn ([], b))
-grind_pattern Step.lam => Normal (Step Γ) (State.const c κ), some (Decl.defn (ps, b))
-grind_pattern Step.ctorOrPrim => Normal (Step Γ) (State.const c κ), some d, some v
-grind_pattern Step.arg => Normal (Step Γ) (State.ret f (.arg v :: κ))
-grind_pattern Step.appErased => Normal (Step Γ) (State.ret a (.fn .erased :: κ))
-grind_pattern Step.beta => Normal (Step Γ) (State.ret a (.fn (.clo σ ([p], b)) :: κ))
-grind_pattern Step.more => Normal (Step Γ) (State.ret a (.fn (.clo σ (p :: ps, b)) :: κ))
-grind_pattern Step.pap => Normal (Step Γ) (State.ret a (.fn (.pap c as) :: κ)), some d, some v
-
-theorem Step.deterministic : Deterministic (Step Γ) := by
-  intro s t u h h'
-  grind [Decl.apply?]
-
-theorem State.normal_of_isFinal {s : State} (h : s.isFinal) : Normal (Step Γ) s := by
-  rintro ⟨t, h'⟩
-  grind
 
 /-- The interpreter with fuel `n` computes the outcomes of the machine. -/
 structure Adequate (Γ : Decls) (n : Nat) : Prop where
