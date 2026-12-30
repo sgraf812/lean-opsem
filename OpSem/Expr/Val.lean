@@ -1,7 +1,6 @@
 module
 
 public import Lean.Expr
-import all Lean.Expr
 
 open Lean
 
@@ -51,13 +50,12 @@ def Val.toCtor? : Val → Option (Name × List Val)
       [bs.data.toList.foldr (fun b v => .data ``List.cons [.ofByte b, v]) (.data ``List.nil [])]])
   | _ => none
 
-/-- Field `i` of `v` as a value of the structure `S`. The name of a constructor starts with the name
-of its type. -/
-def Val.field? (S : Name) (i : Nat) : Val → Option Val
+/-- Field `i` of `v`, where `k` is the only constructor of the type of `v`. -/
+def Val.field? (k : Name) (i : Nat) : Val → Option Val
   | .erased => some .erased
   | v => do
-    let (k, vs) ← v.toCtor?
-    if k.getPrefix = S then vs[i]? else none
+    let (k', vs) ← v.toCtor?
+    if k' = k then vs[i]? else none
 
 /-- The value of the constant `c` applied to `args`, where `d` declares `c` as a constructor or a
 primitive. With too few arguments, it is a partial application. -/
@@ -96,9 +94,11 @@ structure Elim where
   minors : Nat
   ctors : List (Name × Nat)
 
+/-- `structCtor` maps a structure to its constructor. -/
 structure Decls where
   decls : Name → Option Decl
   elims : Name → Option Elim
+  structCtor : Name → Option Name
 
 /-- The body of `n` nested lambdas. -/
 def lamBody? : Nat → Expr → Option Expr
@@ -115,37 +115,6 @@ def Decls.elimApp? (Δ : Decls) (e : Expr) : Option (Expr × List Alt) := do
     let alts ← (r.ctors.zip (args.drop r.minors)).mapM fun ((k, n), m) => return ⟨k, n, ← lamBody? n m⟩
     return (← args[r.major]?, alts)
   else none
-
-section
-variable {Δ : Decls}
-
-theorem Decls.elimApp?_eq_none {e : Expr} (h : ∀ c us, e.getAppFn ≠ .const c us) : Δ.elimApp? e = none := by
-  unfold Decls.elimApp?
-  split
-  · exact absurd ‹_› (h _ _)
-  · rfl
-
-local macro "no_elim" : tactic => `(tactic| exact Decls.elimApp?_eq_none (by intro _ _; simp [Lean.Expr.getAppFn]))
-
-@[grind =] theorem elimApp?_bvar : Δ.elimApp? (.bvar i) = none := by no_elim
-@[grind =] theorem elimApp?_fvar : Δ.elimApp? (.fvar x) = none := by no_elim
-@[grind =] theorem elimApp?_lit : Δ.elimApp? (.lit l) = none := by no_elim
-@[grind =] theorem elimApp?_lam : Δ.elimApp? (.lam x t b bi) = none := by no_elim
-@[grind =] theorem elimApp?_sort : Δ.elimApp? (.sort u) = none := by no_elim
-@[grind =] theorem elimApp?_forallE : Δ.elimApp? (.forallE x t b bi) = none := by no_elim
-@[grind =] theorem elimApp?_mvar : Δ.elimApp? (.mvar m) = none := by no_elim
-@[grind =] theorem elimApp?_mdata : Δ.elimApp? (.mdata m e) = none := by no_elim
-@[grind =] theorem elimApp?_letE : Δ.elimApp? (.letE x t e b nd) = none := by no_elim
-@[grind =] theorem elimApp?_proj : Δ.elimApp? (.proj S i e) = none := by no_elim
-@[grind =] theorem elimApp?_const : Δ.elimApp? (.const c us) = none := by
-  have : (Expr.const c us).getAppArgs.toList = [] := by
-    apply List.eq_nil_of_length_eq_zero
-    rw [Array.length_toList]
-    rfl
-  simp only [Decls.elimApp?, Lean.Expr.getAppFn, this]
-  cases Δ.elims c <;> simp
-
-end
 
 end Expr
 

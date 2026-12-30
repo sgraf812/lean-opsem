@@ -4,11 +4,18 @@ open Lean Meta Lean.Compiler.LCNF
 
 namespace OpSem
 
+/-- The term `◾`. -/
+def box : Expr := .mvar ⟨.anonymous⟩
+
+/-- `e` under lambdas for its next `n` arguments. -/
+def etaExpandN (e : Expr) (n : Nat) : MetaM Expr := do
+  forallBoundedTelescope (← inferType e) n fun xs _ => mkLambdaFVars xs (mkAppN e xs)
+
 /-- A sparse `casesOn` with all its arguments as a `casesOn`: each constructor without its own
 alternative gets the default alternative. -/
 def fullCasesOn (info : SparseCasesOnInfo) (us : List Level) (as : Array Expr) : MetaM Expr := do
   let alts := as.extract (info.majorPos + 1) info.arity
-  let other ← mkAppM' alts.back! #[.app (.const ``lcProof []) (← whnf (← inferType alts.back!)).bindingDomain!]
+  let other ← mkAppM' alts.back! #[mkApp (.const ``lcProof []) (← whnf (← inferType alts.back!)).bindingDomain!]
   let mut e := mkAppN (.const (mkCasesOnName info.indName) us) (as.extract 0 (info.majorPos + 1))
   for k in (← getConstInfoInduct info.indName).ctors do
     let minor ← match info.insterestingCtors.idxOf? k with
@@ -27,9 +34,7 @@ def rewriteHead? (c : Name) (us : List Level) (as : Array Expr) : MetaM (Option 
   if let some c' := Compiler.isUnsafeRecName? c then return some (mkAppN (.const c' us) as)
   if isMatcherCore env c || isMatcherLikeCore env c then return ← unfold
   if let some info ← getSparseCasesOnInfo c then
-    if as.size < info.arity then
-      let e := mkAppN (.const c us) as
-      return some (← forallBoundedTelescope (← inferType e) (info.arity - as.size) fun xs _ => mkLambdaFVars xs (mkAppN e xs))
+    if as.size < info.arity then return some (← etaExpandN (mkAppN (.const c us) as) (info.arity - as.size))
     return some (← fullCasesOn info us as)
   if isCasesOnLike env c && !isCasesOnRecursor env c then return ← unfold
   if let some f ← Compiler.CSimp.replaceConstant? env (.const c us) then return some (mkAppN f as)
@@ -44,32 +49,81 @@ def elim? (c : Name) : MetaM (Option Expr.Elim) := do
     return some ⟨m + 1 + iv.ctors.length, m, m + 1, ← fields iv.ctors⟩
   let some (.recInfo rv) := (← getEnv).find? c | return none
   let .inductInfo iv ← getConstInfo rv.getMajorInduct | return none
-  if iv.isRec then return none
+  if iv.isRec || rv.numMotives != 1 then return none
   return some ⟨rv.getMajorIdx + 1, rv.getMajorIdx, rv.numParams + 1, ← fields iv.ctors⟩
 where fields ks := ks.mapM fun k => do
   let .ctorInfo cv ← getConstInfo k | throwError "{k}"
   return (k, cv.numFields)
 
+/-- The number of arguments below which `toLCNF` η-expands an application of `c`. -/
+def etaArity (c : Name) : MetaM Nat := do
+  let env ← getEnv
+  if let some n := [(``Quot.lift, 6), (``Quot.mk, 3), (``lcUnreachable, 1), (``withPtrEq, 5)].lookup c then return n
+  if let some (.ctorInfo cv) := env.find? c then return cv.numParams + cv.numFields
+  if let some r ← elim? c then return r.arity
+  if isNoConfusion env c then return (getNoConfusionInfo env c).arity
+  return 0
+
+/-- `f` applied to proofs of its first `n` hypotheses. -/
+def applyProofs (f : Expr) : Nat → MetaM Expr
+  | 0 => return f
+  | n + 1 => do
+    let .forallE _ p _ _ ← whnf (← inferType f) | throwError "expected a hypothesis{indentExpr f}"
+    applyProofs (f.beta #[mkApp (.const ``lcProof []) p]) n
+
+/-- The rewrites that `toLCNF` applies to an elimination that needs no `cases` at run time, where `as`
+has at least `etaArity c` arguments. -/
+def reduceElim? (c : Name) (us : List Level) (as : Array Expr) : MetaM (Option Expr) := do
+  let env ← getEnv
+  let e := mkAppN (.const c us) as
+  let unreachable := do
+    let t ← inferType e
+    return some (.app (.const ``lcUnreachable [← getLevel t]) t)
+  if c matches ``Eq.recOn | ``Eq.ndrec | ``HEq.ndrec then
+    return some ((← getConstInfo c).instantiateValueLevelParams! us |>.beta as)
+  if let some r ← elim? c then
+    let some (_, n) := r.ctors.head? | return ← unreachable
+    unless ← isInductivePredicateVal (← getConstInfoInduct c.getPrefix) do return none
+    return some ((← applyProofs as[r.minors]! n).beta (as.extract r.arity as.size))
+  if isNoConfusion env c then
+    let minor n := do
+      let i := (getNoConfusionInfo env c).arity
+      let some m := as[i]? | return some (← etaExpandN e 1)
+      return some ((← applyProofs m n).beta (as.extract (i + 1) as.size))
+    match getNoConfusionInfo env c with
+    | .perCtor _ n => return ← minor n
+    | .regular _ l r =>
+      let ctor i := do isConstructorApp? (← (← whnf as[i]!).toCtorIfLit)
+      let (some k, some k') := (← ctor l, ← ctor r) | return none
+      if k.name != k'.name then return ← unreachable
+      return ← minor (← forallTelescope k.type fun xs _ =>
+        (xs.extract k.numParams).foldlM (init := 0) fun n x => return if ← isProof x then n else n + 1)
+  if let some p ← getProjectionFnInfo? c then
+    unless isRuntimeBuiltinType p.ctorName.getPrefix do
+      return some ((← getConstInfo c).instantiateValueLevelParams! us |>.beta as)
+  return none
+
 /-- The program that `toLCNF` compiles for `e`: types and proofs are `◾`, head constants are
 rewritten, and each eliminator has all its arguments and a lambda for each field. -/
 partial def prep (e : Expr) : MetaM Expr := do
-  if e matches .sort _ | .forallE .. then return .mvar ⟨.anonymous⟩
+  if e matches .sort _ | .forallE .. then return box
   let t ← inferType e
-  if ← isProp t <||> isTypeFormerType t then return .mvar ⟨.anonymous⟩
+  if ← isProp t <||> isTypeFormerType t then return box
   if let .const c us := e.getAppFn then
     let as := e.getAppArgs
     if let some e ← rewriteHead? c us as then return ← prep e
+    let n ← etaArity c
+    if as.size < n then return ← prep (← etaExpandN e (n - as.size))
+    if let some e ← reduceElim? c us as then return ← prep e
     if let some r ← elim? c then
-      if as.size < r.arity then return ← prep (← forallBoundedTelescope t (r.arity - as.size) fun xs _ =>
-        mkLambdaFVars xs (mkAppN e xs))
       return mkAppN (.const c us) (← as.mapIdxM fun i a =>
         if i < r.minors then prep a else match r.ctors[i - r.minors]? with
           | some (_, n) => minor n a
           | none => prep a)
   match e with
   | .app f a => return .app (← prep' f) (← prep a)
-  | .lam n t b bi => withLocalDecl n bi t fun x => return .lam n t ((← prep (b.instantiate1 x)).abstract #[x]) bi
-  | .letE n t v b nd => withLetDecl n t v fun x => return .letE n t (← prep v) ((← prep (b.instantiate1 x)).abstract #[x]) nd
+  | .lam n t b bi => withLocalDecl n bi t fun x => return .lam n box ((← prep (b.instantiate1 x)).abstract #[x]) bi
+  | .letE n t v b nd => withLetDecl n t v fun x => return .letE n box (← prep v) ((← prep (b.instantiate1 x)).abstract #[x]) nd
   | .mdata m e => return .mdata m (← prep e)
   | .proj S i e => return .proj S i (← prep e)
   | e => return e
@@ -79,7 +133,7 @@ where
     forallBoundedTelescope (← inferType m) n fun xs _ => do
       if xs.size < n then throwError "minor premise with fewer than {n} arguments{indentExpr m}"
       let b := (← prep (m.beta xs)).abstract xs
-      return xs.foldr (init := b) fun _ b => .lam `x (.mvar ⟨.anonymous⟩) b .default
+      return xs.foldr (init := b) fun _ b => .lam `x box b .default
   /-- The function part of an application whose head is final. -/
   prep' : Expr → MetaM Expr
     | .app f a => return .app (← prep' f) (← prep a)

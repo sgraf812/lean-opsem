@@ -11,3 +11,4 @@ import OpSem.Frontend.Program
 import OpSem.Frontend.Command
 import OpSem.Examples.Divergence
 import OpSem.Examples.Programs
+import OpSem.Examples.Compiled

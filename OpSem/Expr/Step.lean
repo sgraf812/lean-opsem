@@ -48,8 +48,9 @@ inductive Step : State → State → Prop
   | letE : Step (.eval (.letE x t e b nd) ρ κ) (.eval e ρ (.letE b ρ :: κ))
   | zeta : Step (.ret v (.letE b ρ :: κ)) (.eval b (ρ.push v) κ)
   | projE : Step (.eval (.proj S i e) ρ κ) (.eval e ρ (.proj S i :: κ))
-  | proj : v.field? S i = some w → Step (.ret v (.proj S i :: κ)) (.ret w κ)
-  | elim : Δ.elimApp? e = some (major, alts) → Step (.eval e ρ κ) (.eval major ρ (.elim alts ρ :: κ))
+  | proj : Δ.structCtor S = some k → v.field? k i = some w → Step (.ret v (.proj S i :: κ)) (.ret w κ)
+  | elim : Δ.elimApp? (.app f a) = some (major, alts) →
+      Step (.eval (.app f a) ρ κ) (.eval major ρ (.elim alts ρ :: κ))
   | iota : selectAlt alts v = some (b, vs) → Step (.ret v (.elim alts ρ :: κ)) (.eval b (ρ.pushN vs) κ)
 
 section
@@ -73,8 +74,8 @@ grind_pattern Step.pap => Step Δ, State.ret a (.fn (.pap c as) :: κ), some d, 
 grind_pattern Step.letE => Step Δ, State.eval (.letE x t e b nd) ρ κ
 grind_pattern Step.zeta => Step Δ, State.ret v (.letE b ρ :: κ)
 grind_pattern Step.projE => Step Δ, State.eval (.proj S i e) ρ κ
-grind_pattern Step.proj => Step Δ, State.ret v (.proj S i :: κ), some w
-grind_pattern Step.elim => Step Δ, State.eval e ρ κ, Δ.elimApp? e, some (major, alts)
+grind_pattern Step.proj => Step Δ, State.ret v (.proj S i :: κ), v.field? k i, some w
+grind_pattern Step.elim => Step Δ, State.eval (.app f a) ρ κ, some (major, alts)
 grind_pattern Step.iota => Step Δ, State.ret v (.elim alts ρ :: κ), some (b, vs)
 
 theorem Step.not_normal (h : Step Δ s t) (h' : Normal (Step Δ) s) : False := h'.not_rel h
@@ -84,7 +85,8 @@ grind_pattern Step.not_normal => Normal (Step Δ) s, Step Δ s t
 @[grind =] theorem normal_fvar : Normal (Step Δ) (.eval (.fvar x) ρ κ) ↔ ρ.fvars x = none := by normal_by_cases Step
 @[grind =] theorem normal_const : Normal (Step Δ) (.eval (.const c us) ρ κ) ↔
     ∀ d, Δ.decls c = some d → (∀ b, d ≠ .defn b) ∧ d.mkConstApp? c [] = none := by normal_by_cases Step
-@[grind =] theorem normal_proj : Normal (Step Δ) (.ret v (.proj S i :: κ)) ↔ v.field? S i = none := by normal_by_cases Step
+@[grind =] theorem normal_proj : Normal (Step Δ) (.ret v (.proj S i :: κ)) ↔
+    ∀ k, Δ.structCtor S = some k → v.field? k i = none := by normal_by_cases Step
 @[grind =] theorem normal_elim : Normal (Step Δ) (.ret v (.elim alts ρ :: κ)) ↔ selectAlt alts v = none := by normal_by_cases Step
 @[grind =] theorem normal_pap : Normal (Step Δ) (.ret a (.fn (.pap c as) :: κ)) ↔
     ∀ d, Δ.decls c = some d → d.mkConstApp? c (as ++ [a]) = none := by normal_by_cases Step
