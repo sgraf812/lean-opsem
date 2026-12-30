@@ -1,90 +1,179 @@
-import OpSem.Syntax.CDecl
-open Lean
+import OpSem.Frontend.Command
+open Lean Meta Lean.Compiler.LCNF
 
-namespace OpSem.Examples
+namespace OpSem
 
-def c (n : Name) : Expr := .const n []
-def lam (b : Expr) : Expr := .lam `x (.sort 0) b .default
-def nat (n : Nat) : Expr := .lit (.natVal n)
-def show? (e : Option Expr) : String := match e with
-  | some (.mvar ⟨.anonymous⟩) => "◾"
-  | some e => toString e
-  | none => "none"
+namespace Examples
 
-def Δex : Name → Option CDecl
-  | `id => some (.defn [] 1 (lam (.bvar 0)))
-  | `K => some (.defn [] 2 (lam (lam (.bvar 1))))
-  | `loop => some (.defn [] 0 (c `loop))
-  | `Z => some (.ctor 0 0)
-  | `S => some (.ctor 0 1)
-  | `N.casesOn => some (.cases 0 0 [(`Z, 0), (`S, 1)])
-  | `double => some (.defn [] 1 (lam (mkAppN (c `N.casesOn)
-      #[.sort 0, .bvar 0, c `Z, lam (.app (c `S) (.app (c `S) (.app (c `double) (.bvar 0))))])))
-  | `F => some (.ctor 0 0)
-  | `T => some (.ctor 0 0)
-  | `B.casesOn => some (.cases 0 0 [(`F, 0), (`T, 0)])
-  | `Pair.mk => some (.ctor 2 2)
-  | `T3 => some (.ctor 0 3)
-  | `rot => some (.defn [] 3 (lam (lam (lam (mkAppN (c `T3) #[.bvar 0, .bvar 2, .bvar 1])))))
-  | `thm => some .erased
-  | `SortOf => some (.defn [`u] 0 (.sort (.param `u)))
-  | `And.intro => some (.ctor 2 2)
-  | `And.casesOn => some (.cases 2 0 [(`And.intro, 2)])
-  | `Nat.add => some (.prim 2 fun
-      | [.lit (.natVal a), .lit (.natVal b)] => some (nat (a + b))
-      | _ => none)
-  | _ => none
 
-def fib : Nat → Nat
-  | 0 => 0
-  | 1 => 1
-  | n + 2 => fib n + fib (n + 1)
+def v (n : Nat) : FVarId := ⟨.num `x n⟩
+def l (n : Nat) (e : LetValue .pure) : LetDecl .pure := ⟨v n, `x, .sort 0, e⟩
 
-def len : List α → Nat
-  | [] => 0
-  | _ :: xs => len xs + 1
+/-- `jp x₁ x₂ := (let x₃ := Pair x₂ x₂; return x₃); let x₄ := 3; jmp x₁ x₄` -/
+def joined : Code .pure :=
+  .jp (.mk (v 1) `j #[⟨v 2, `x, .sort 0, false⟩] (.sort 0)
+    (.let (l 3 (.const `Pair [] #[.fvar (v 2), .fvar (v 2)])) (.return (v 3)))) <|
+  .let (l 4 (.lit (.nat 3))) <| .jmp (v 1) #[.fvar (v 4)]
 
-partial def count (n : Nat) : Nat := if n = 0 then 0 else count (n - 1) + 1
+example : LCNF.Pure.eval (fun c => if c = `Pair then some (.ctor 0 2) else none) (n + 9) joined (fun _ => none) =
+    .ok (.data `Pair [.lit (.nat 3), .lit (.nat 3)]) := rfl
 
-partial def loop (u : Unit) : Bool := loop u
-@[macro_inline] def myand (x y : Bool) : Bool := match x with | false => false | true => y
-@[noinline] def mk (_ : Unit) : List (Bool → Bool) := [myand false]
-def tst0 (u : Unit) : Bool := myand false (loop u)
-@[noinline] def escC (_ : Unit) : List (Bool → Bool → Bool) := [@Bool.casesOn (fun _ => Bool) true]
+example : Expr.apply Δ (n + 1) .erased a = .ok .erased := rfl
+example : Expr.apply Δ (n + 1) (.lit (.natVal 3)) a = .stuck := rfl
+
+inductive Col3 | r | g | b
+partial def spin (n : Nat) : Nat := spin (n + 1)
+def fib : Nat → Nat | 0 => 0 | 1 => 1 | n + 2 => fib n + fib (n + 1)
+def t1 := fib 10
+/-- info: 55 -/
+#guard_msgs in
+#opsem_eval t1
 def sel (b : Bool) (f g : Nat → Nat) : Nat → Nat := match b with | true => f | false => g
-
-theorem foo : 1 = 1 ∧ 2 = 2 := ⟨rfl, rfl⟩
-def usesProj (n : Nat) : Nat := have _h : 1 = 1 := foo.1; n + 1
-def usesRec (n : Nat) : Nat := have _h : 0 + n = n := Nat.rec rfl (fun _ ih => congrArg Nat.succ ih) n; n
-def usesHyp (p : Nat × Nat) (h : p.1 = 1 ∧ True) : Nat := have _h : p.1 = 1 := h.1; p.2
-theorem bar : (1, 5).1 = 1 ∧ True := ⟨rfl, trivial⟩
-inductive T | a | b
-def useT (t : T) (n : Nat) : Nat := have _h : t = t := T.rec (motive := fun t => t = t) rfl rfl t; n
-
-inductive Tree (α : Type) | leaf | node (l : Tree α) (x : α) (r : Tree α)
-inductive Vec (α : Type) : Nat → Type | nil : Vec α 0 | cons (x : α) (v : Vec α n) : Vec α (n + 1)
-inductive Rose | mk (children : List Rose)
-mutual
-inductive Even' | zero | succ (o : Odd')
-inductive Odd' | succ (e : Even')
-end
-structure Both (p q : Prop) : Prop where
-  left : p
-  right : q
-
-opaque A : Type := Nat
-noncomputable def chosen : Type := Classical.choice ⟨Nat⟩
-def passType (n : Nat) : Nat := (fun (_ : Type) (n : Nat) => n) chosen n
-
+def t2 := sel true (· + 1) (fun _ => 0) 3
+/-- info: 4 -/
+#guard_msgs in
+#opsem_eval t2
+def add3 (a b c : Nat) := a + b + c
+def t3 := ([1, 2].map (add3 10 20)).foldl (· + ·) 0
+/-- info: 63 -/
+#guard_msgs in
+#opsem_eval t3
+def usesHyp (p : Nat × Nat) (_ : p.1 = 1 ∧ True) : Nat := p.2
+def t4 := usesHyp (1, 5) ⟨rfl, trivial⟩
+/-- info: 5 -/
+#guard_msgs in
+#opsem_eval t4
+def jn (b : Bool) (n : Nat) : Nat := let x := if b then n + 1 else n * 2; x + x
+def t5 := jn false 4
+/-- info: 16 -/
+#guard_msgs in
+#opsem_eval t5
+partial def count (n : Nat) : Nat := if n = 0 then 0 else count (n - 1) + 1
+def t6 := count 5
+/-- info: 5 -/
+#guard_msgs in
+#opsem_eval t6
+def pick (c : Col3) : Nat := match c with | .r => spin 0 | _ => 3
+def t7 := pick .g
+/-- info: 3 -/
+#guard_msgs in
+#opsem_eval t7
+theorem two (n : Nat) : n = n := rfl
+theorem exx : ∃ n : Nat, n = 1 := ⟨1, rfl⟩
+def useP (n : Nat) (_ : ∃ k : Nat, k = k) : Nat := n
+def t8 := useP 3 ⟨_, two (Classical.choose exx)⟩
+/-- info: 3 -/
+#guard_msgs in
+#opsem_eval t8
+initialize seven : Nat ← pure 7
+def t9 := seven
+/-- info: stuck -/
+#guard_msgs in
+#opsem_eval t9
 inductive N where | z | s (n : N)
-inductive Col where | r | g
-inductive Bx where | mk (α : Type) (x : α) (h : 1 = 1)
-axiom badN : N.z = N.s N.z
-axiom badCol : Col.r = Col.g
-axiom badNat : Nat.zero = Nat.succ Nat.zero
+def t10 : Nat := N.noConfusion (rfl : N.s .z = N.s .z) (fun _ => 7)
+/-- info: 7 -/
+#guard_msgs in
+#opsem_eval t10
+def t11 : Nat := @Nat.noConfusion Nat 3 3 rfl (fun _ => 7)
+/-- info: 7 -/
+#guard_msgs in
+#opsem_eval t11
+def t12 : Nat := Col3.noConfusion (rfl : Col3.r = Col3.r) 7
+/-- info: 7 -/
+#guard_msgs in
+#opsem_eval t12
+def t13 := Quot.lift (fun n : Nat => n + 1) (fun _ _ h => congrArg (· + 1) h) (Quot.mk (fun (a b : Nat) => a = b) 3)
+/-- info: 4 -/
+#guard_msgs in
+#opsem_eval t13
+def t14 := (cast (rfl : Nat = Nat) 5)
+/-- info: 5 -/
+#guard_msgs in
+#opsem_eval t14
+def t15 := Id.run do
+  let mut s := 0
+  for i in [1, 2, 3] do s := s + i
+  return s
+/-- info: 6 -/
+#guard_msgs in
+#opsem_eval t15
+def esc : List (Bool → Bool → Bool) := [@Bool.casesOn (fun _ => Bool) true]
+def t16 := match esc with | f :: _ => f false true | [] => false
+/-- info: Bool.true -/
+#guard_msgs in
+#opsem_eval t16
+def h.{u} {α : Sort u} (_ : α) (b : Bool) : Nat := match b with | true => 1 | false => 2
+def t17 := h trivial true
+/-- info: 1 -/
+#guard_msgs in
+#opsem_eval t17
+def pu (x : PUnit.{0}) : Nat := match x with | .unit => 3
+def t18 := pu ⟨⟩
+/-- info: 3 -/
+#guard_msgs in
+#opsem_eval t18
+def t19 := (⟨5, by decide⟩ : {n : Nat // n < 6}).val + (3, 4).2
+/-- info: 9 -/
+#guard_msgs in
+#opsem_eval t19
+mutual
+def ev : Nat → Bool | 0 => true | n+1 => od n
+def od : Nat → Bool | 0 => false | n+1 => ev n
+end
+def t20 := ev 5
+/-- info: Bool.false -/
+#guard_msgs in
+#opsem_eval t20
 
-def applyTo0 {α : Sort u} (f : Nat → α) : Nat := let _x := f 0; 5
-def applyToStuck {α : Sort u} (f : Nat → α) : Nat := let _x := f (N.noConfusion badN); 5
-theorem zeroEq (_ : Nat) : 0 = 0 := rfl
 
-end OpSem.Examples
+def u1 : Nat := String.casesOn (motive := fun _ => Nat) "a" (fun _ _ => 42)
+/-- info: 42 -/
+#guard_msgs in
+#opsem_eval u1
+@[macro_inline] def mi (b : Bool) (n : Nat) : Nat := if b then n else 0
+def mc (b : Bool) (n : Nat) : Nat := if b then n else 0
+@[csimp] theorem mi_mc : @mi = @mc := rfl
+def u2 := mi false 3 + mi true 4
+/-- info: 4 -/
+#guard_msgs in
+#opsem_eval u2
+def realAdd (a b : Nat) := a + b
+@[implemented_by realAdd] axiom axAdd : Nat → Nat → Nat
+def u3 := axAdd 2 3 + 1
+/-- info: 6 -/
+#guard_msgs in
+#opsem_eval u3
+def u4 := if Col3.r.ctorIdx = Col3.g.ctorIdx then 1 else 2
+/-- info: 2 -/
+#guard_msgs in
+#opsem_eval u4
+def u5 := b"AB"
+/-- info: lit -/
+#guard_msgs in
+#opsem_eval u5
+opaque unknown : Nat → Nat → Nat
+@[extern "nope"] opaque ext : Nat → Nat → Nat
+def mkTy (_ : Nat) : Type := Nat
+def u6 : Nat := let _t : Type := mkTy (ext 1 2); 42
+/-- info: 42 -/
+#guard_msgs in
+#opsem_eval u6
+def u7 : Nat := @Eq.rec Nat (ext 1 2) (fun _ _ => Nat) 42 (ext 1 2) rfl
+/-- info: 42 -/
+#guard_msgs in
+#opsem_eval u7
+@[noinline] def ignoreFn (_ : Nat → Nat) : Nat := 42
+def u8 : Nat := let f : Nat → Nat := Bool.casesOn true (fun y => y) (let z := ext 1 2; fun y => z + y); ignoreFn f
+/-- info: Expr: stuck
+LCNF: 42 -/
+#guard_msgs in
+#opsem_eval u8
+def dv := spin 0
+/-- info: timeout -/
+#guard_msgs in
+#opsem_eval dv
+
+end Examples
+
+end OpSem
