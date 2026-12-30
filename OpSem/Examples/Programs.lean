@@ -5,19 +5,6 @@ namespace OpSem
 
 namespace Examples
 
-
-def v (n : Nat) : FVarId := ⟨.num `x n⟩
-def l (n : Nat) (e : LetValue .pure) : LetDecl .pure := ⟨v n, `x, .sort 0, e⟩
-
-/-- `jp x₁ x₂ := (let x₃ := Pair x₂ x₂; return x₃); let x₄ := 3; jmp x₁ x₄` -/
-def joined : Code .pure :=
-  .jp (.mk (v 1) `j #[⟨v 2, `x, .sort 0, false⟩] (.sort 0)
-    (.let (l 3 (.const `Pair [] #[.fvar (v 2), .fvar (v 2)])) (.return (v 3)))) <|
-  .let (l 4 (.lit (.nat 3))) <| .jmp (v 1) #[.fvar (v 4)]
-
-example : LCNF.Pure.eval ⟨fun c => if c = `Pair then some (.ctor 0 2) else none, fun _ => []⟩ joined (fun _ => none) (n + 9) =
-    .ok (.data `Pair [.lit (.nat 3), .lit (.nat 3)]) := rfl
-
 example : Expr.apply Δ .erased a (n + 1) = .ok .erased := rfl
 example : Expr.apply Δ (.lit (.natVal 3)) a (n + 1) = .stuck := rfl
 
@@ -126,7 +113,6 @@ def t20 := ev 5
 #guard_msgs in
 #opsem_eval t20
 
-
 def u1 : Nat := String.casesOn (motive := fun _ => Nat) "a" (fun _ _ => 42)
 /-- info: 42 -/
 #guard_msgs in
@@ -165,8 +151,7 @@ def u7 : Nat := @Eq.rec Nat (ext 1 2) (fun _ _ => Nat) 42 (ext 1 2) rfl
 #opsem_eval u7
 @[noinline] def ignoreFn (_ : Nat → Nat) : Nat := 42
 def u8 : Nat := let f : Nat → Nat := Bool.casesOn true (fun y => y) (let z := ext 1 2; fun y => z + y); ignoreFn f
-/-- info: Expr: stuck
-LCNF: 42 -/
+/-- info: stuck -/
 #guard_msgs in
 #opsem_eval u8
 def dv := spin 0
@@ -242,13 +227,6 @@ def look3 := look 3
 /-- info: stuck -/
 #guard_msgs in
 #opsem_eval look3
-
-/-- `let x₁ := ◾; cases x₁ | _ => x₂`, where `x₁ : T` -/
-def erasedDefault (T : Name) (ks : List (Name × Nat)) : Run LCNF.Pure.Val :=
-  LCNF.Pure.eval ⟨fun _ => none, fun _ => ks⟩ (.let (l 1 .erased) (.cases (.mk T (.sort 0) (v 1)
-    #[.default (.return (v 2))]))) (fun _ => some (.lit (.nat 2))) 9
-example : erasedDefault ``PUnit [(``PUnit.unit, 0)] = .ok (.lit (.nat 2)) := rfl
-example : erasedDefault ``Bool [(``false, 0), (``true, 0)] = .stuck := rfl
 
 end Examples
 

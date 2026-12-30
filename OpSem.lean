@@ -6,11 +6,6 @@ import OpSem.Expr.Val
 import OpSem.Expr.Step
 import OpSem.Expr.Eval
 import OpSem.Expr.Adequacy
-import OpSem.LCNF.Pure.Val
-import OpSem.LCNF.Pure.Step
-import OpSem.LCNF.Pure.Eval
-import OpSem.LCNF.Pure.Adequacy
-import OpSem.ToLCNF.Refines
 import OpSem.Frontend.Prep
 import OpSem.Frontend.Program
 import OpSem.Frontend.Command

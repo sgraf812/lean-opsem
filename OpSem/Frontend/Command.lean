@@ -3,8 +3,7 @@ open Lean Meta Elab Term
 
 namespace OpSem
 
-/-- `#opsem_eval t` evaluates `t` with the semantics of `Expr` and `t` compiled by `toLCNF` with the
-semantics of pure LCNF. It prints one outcome if both agree. -/
+/-- `#opsem_eval t` prints the outcome of `t` in the semantics of `Expr`. -/
 elab "#opsem_eval " t:term : command => Command.liftTermElabM do
   let e ← elabTerm t none
   synthesizeSyntheticMVarsNoPostponing
@@ -12,9 +11,7 @@ elab "#opsem_eval " t:term : command => Command.liftTermElabM do
   let c ← mkAuxDeclName `_opsem
   let s ← withoutModifyingEnv do
     addDecl (.defnDecl (← mkDefinitionValInferringUnsafe c [] (← inferType e) e .abbrev))
-    let (v, w) ← runBoth c
-    let (v, w) := (v.show (·.show), w.show (·.show))
-    return if v = w then v else s!"Expr: {v}\nLCNF: {w}"
+    return (← run c).show (·.show)
   logInfo s
 
 end OpSem

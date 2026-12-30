@@ -1,11 +1,8 @@
 # lean-opsem
 
-Operational semantics for two languages of the Lean compiler: the core language `Lean.Expr`, and pure
-LCNF, the output of the first compiler pass `toLCNF`. The goal is a proof that `toLCNF` is correct.
-That proof does not exist yet.
+An operational semantics for `Lean.Expr`, the core language of Lean, as the compiler evaluates it.
 
-The command `#opsem_eval` compiles a term with `toLCNF` and evaluates the term and its compiled code,
-each with the semantics of its language. It prints one outcome if both agree.
+The command `#opsem_eval` evaluates a term with this semantics.
 
 ```lean
 import OpSem
@@ -22,33 +19,28 @@ partial def spin (n : Nat) : Nat := spin (n + 1)
 
 ## Semantics
 
-Each language has a CEK machine, given as an inductive relation `Step` on states. The machine is the
-definition of the language. A state is stuck if it is not final and has no step, and a program is
-`Safe` if it never reaches a stuck state. Types and proofs are erased to the value `◾`, and typing
-plays no role in the semantics.
+The definition of the language is a CEK machine, given as an inductive relation `Step` on states.
+Evaluation is by value, as in compiled code. Types evaluate to the value `◾`, and `#opsem_eval` replaces
+proofs by `◾` before the evaluation. Typing plays no role in the semantics. A state is stuck if it is not final and has no step, and a program is
+`Safe` if it never reaches a stuck state.
 
-Each language also has an interpreter `eval`, whose last argument is the fuel. Its outcome is
-`timeout`, `stuck` or `ok v`. Two theorems connect the interpreter for `Expr` to its machine, and the
-same theorems hold for LCNF:
+The interpreter `eval` has the fuel as its last argument. Its outcome is `timeout`, `stuck` or
+`ok v`. Two theorems connect the interpreter to the machine:
 
 ```lean
 theorem steps_iff : Steps (Step Δ) (.eval e ρ []) (.ret v []) ↔ ∃ n, eval Δ e ρ n = .ok v
 theorem safe_iff : Safe (Step Δ) State.isFinal (.eval e ρ []) ↔ ∀ n, eval Δ e ρ n ≠ .stuck
 ```
 
-`ToLCNF.Refines` states what a correct result of `toLCNF` is: the source program is safe, and if it
-returns a value, then the compiled program returns a value with the same data. Every program refines
-a diverging source program, and no program refines a stuck one.
-
 ## Files
 
-- `OpSem/Expr` and `OpSem/LCNF/Pure` contain one language each. `Val.lean` defines values and
-  environments, `Step.lean` the machine, `Eval.lean` the interpreter, and `Adequacy.lean` the two
-  theorems.
-- `OpSem/Relation`, `OpSem/Run.lean` and `OpSem/Runs.lean` contain the theory that both languages share.
-- `OpSem/ToLCNF/Refines.lean` defines refinement.
+- `OpSem/Expr` contains the language. `Val.lean` defines values and environments, `Step.lean` the
+  machine, `Eval.lean` the interpreter, and `Adequacy.lean` the two theorems.
+- `OpSem/Relation`, `OpSem/Run.lean` and `OpSem/Runs.lean` contain the theory of transition systems and
+  outcomes that `Adequacy.lean` uses.
 - `OpSem/Frontend` implements `#opsem_eval`. It is not verified. `Prep.lean` applies the rewrites that
-  `toLCNF` performs on its input, such as the unfolding of matchers and the erasure of proofs.
+  the compiler pass `toLCNF` performs on its input, such as the unfolding of matchers and the erasure
+  of proofs.
 - `OpSem/Examples` contains the tests.
 
 ## Limits
