@@ -1,6 +1,7 @@
-import OpSem.Machine.Steps
-import OpSem.Machine.Run
-import OpSem.Machine.Runs
+import OpSem.Relation.Steps
+import OpSem.Relation.Safe
+import OpSem.Run
+import OpSem.Runs
 import OpSem.Expr.Val
 import OpSem.Expr.Step
 import OpSem.Expr.Eval

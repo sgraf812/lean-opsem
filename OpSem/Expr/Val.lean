@@ -1,5 +1,10 @@
-import Lean.Expr
+module
+
+public import Lean.Expr
+
 open Lean
+
+@[expose] public section
 
 namespace OpSem
 
@@ -12,8 +17,11 @@ structure Env (V : Type) where
 
 def Env.push (ρ : Env V) (v : V) : Env V := { ρ with bvars := v :: ρ.bvars }
 
+/-- Binds the variables of nested lambdas to `vs`, where the outermost lambda binds the first value. -/
+def Env.pushN (ρ : Env V) (vs : List V) : Env V := { ρ with bvars := vs.reverse ++ ρ.bvars }
+
 /-- `data k vs` is the constructor `k` with the fields `vs`. `pap c vs` is a constant with too few
-arguments. `clo ρ b` is a function with the body `b`. -/
+arguments. `clo ρ b` is the function `fun x => b` in the environment `ρ`. -/
 inductive Val where
   | erased
   | lit (l : Literal)
@@ -21,33 +29,29 @@ inductive Val where
   | pap (c : Name) (args : List Val)
   | clo (ρ : Env Val) (body : Expr)
 
+/-- Types are erased, so universe levels do not affect evaluation. A declaration has no universe
+parameters, and the levels of a constant are ignored. -/
 inductive Decl where
   | defn (body : Expr)
   | ctor (numParams numFields : Nat)
   | prim (arity : Nat) (run : List Val → Option Val)
 
-def byteVal (b : UInt8) : Val :=
+def Val.ofByte (b : UInt8) : Val :=
   .data ``UInt8.ofBitVec [.data ``BitVec.ofFin [.data ``Fin.mk [.lit (.natVal b.toNat), .erased]]]
 
-/-- The constructor of `v` and its fields. -/
-def asData : Val → Option (Name × List Val)
+/-- The constructor of `v` and its fields, where a literal is a constructor application. -/
+def Val.toCtor? : Val → Option (Name × List Val)
   | .data k vs => some (k, vs)
   | .lit (.natVal 0) => some (``Nat.zero, [])
   | .lit (.natVal (n + 1)) => some (``Nat.succ, [.lit (.natVal n)])
   | .lit (.strVal s) => some (``String.ofByteArray, [.lit (.byteArrayVal s.toUTF8), .erased])
   | .lit (.byteArrayVal bs) => some (``ByteArray.mk, [.data ``Array.mk
-      [bs.data.toList.foldr (fun b v => .data ``List.cons [byteVal b, v]) (.data ``List.nil [])]])
+      [bs.data.toList.foldr (fun b v => .data ``List.cons [.ofByte b, v]) (.data ``List.nil [])]])
   | _ => none
 
-/-- The constructor of `v` and its fields, for a case distinction on the constructors `ks`. -/
-def view (ks : List (Name × Nat)) (v : Val) : Option (Name × List Val) :=
-  match v, ks with
-  | .erased, [(k, n)] => some (k, List.replicate n .erased)
-  | v, _ => asData v
-
-def field (i : Nat) : Val → Option Val
+def Val.field? (i : Nat) : Val → Option Val
   | .erased => some .erased
-  | v => do (← asData v).2[i]?
+  | v => do (← v.toCtor?).2[i]?
 
 /-- The constructor or primitive `c`, applied to `args`. -/
 def construct (d : Decl) (c : Name) (args : List Val) : Option Val :=
@@ -57,6 +61,23 @@ def construct (d : Decl) (c : Name) (args : List Val) : Option Val :=
     else if args.length = np + nf then some (.data c (args.drop np)) else none
   | .prim n run => if args.length < n then some (.pap c args)
     else if args.length = n then run args else none
+
+/-- An alternative of an eliminator. `body` is below `numFields` lambdas. -/
+structure Alt where
+  ctor : Name
+  numFields : Nat
+  body : Expr
+
+/-- The body of the alternative for `v`, and the values of its fields. An erased value has the
+only constructor of its type. -/
+def selectAlt (alts : List Alt) : Val → Option (Expr × List Val)
+  | .erased => match alts with
+    | [a] => some (a.body, List.replicate a.numFields .erased)
+    | _ => none
+  | v => do
+    let (k, vs) ← v.toCtor?
+    let a ← alts.find? (·.ctor = k)
+    if vs.length = a.numFields then some (a.body, vs) else none
 
 /-- An eliminator: the discriminant is argument `major`, and the minor premises start at argument
 `minors`. `ctors` lists the constructors with their numbers of fields. -/
@@ -70,14 +91,21 @@ structure Decls where
   decl : Name → Option Decl
   elim : Name → Option Elim
 
-/-- `e` as an eliminator with all its arguments: discriminant, constructors, minor premises. -/
-def Decls.elimApp? (Δ : Decls) (e : Expr) : Option (Expr × List (Name × Nat) × List Expr) := do
+/-- The body of `n` nested lambdas. -/
+def lamBody? : Nat → Expr → Option Expr
+  | 0, e => some e
+  | n + 1, .lam _ _ b _ => lamBody? n b
+  | _, _ => none
+
+/-- `e` as an eliminator with all its arguments: the discriminant and the alternatives. -/
+def Decls.elimApp? (Δ : Decls) (e : Expr) : Option (Expr × List Alt) := do
   let .const c _ := e.getAppFn | none
   let r ← Δ.elim c
   let args := e.getAppArgs.toList
-  guard (args.length = r.arity)
-  return (← args[r.major]?, r.ctors, (args.drop r.minors).take r.ctors.length)
-
+  if args.length = r.arity then
+    let alts ← (r.ctors.zip (args.drop r.minors)).mapM fun ((k, n), m) => return ⟨k, n, ← lamBody? n m⟩
+    return (← args[r.major]?, alts)
+  else none
 
 end Expr
 

@@ -1,7 +1,12 @@
-import OpSem.Expr.Step
-import OpSem.LCNF.Pure.Step
-import OpSem.Machine.Steps
-open Lean Lean.Compiler.LCNF
+module
+
+public import OpSem.Expr.Step
+public import OpSem.LCNF.Pure.Step
+public import OpSem.Relation.Safe
+
+open Lean Lean.Compiler.LCNF Relation
+
+@[expose] public section
 
 namespace OpSem
 
@@ -22,7 +27,7 @@ inductive Agree : Expr.Val → LCNF.Pure.Val → Prop where
 
 /-- The LCNF program `c` in `Γ` refines the program `c` in `Δ`. -/
 def Refines (Δ : Expr.Decls) (Γ : LCNF.Pure.Decls) (c : Name) : Prop :=
-  Safe (Expr.Step Δ) Expr.State.Final (.init c) ∧ ∀ v, Steps (Expr.Step Δ) (.init c) (.ret v []) →
+  Safe (Expr.Step Δ) Expr.State.isFinal (.init c) ∧ ∀ v, Steps (Expr.Step Δ) (.init c) (.ret v []) →
     ∃ w, Steps (LCNF.Pure.Step Γ) (.init c) (.ret w []) ∧ Agree v w
 
 end ToLCNF

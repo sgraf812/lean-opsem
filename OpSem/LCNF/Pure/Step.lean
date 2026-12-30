@@ -1,5 +1,10 @@
-import OpSem.LCNF.Pure.Val
+module
+
+public import OpSem.LCNF.Pure.Val
+
 open Lean Lean.Compiler.LCNF
+
+@[expose] public section
 
 namespace OpSem
 
@@ -15,36 +20,44 @@ inductive Frame where
 
 /-- The states of a CEK machine. -/
 inductive State where
-  | eval (c : Code .pure) (σ : Env) (K : List Frame)
-  | evalLet (e : LetValue .pure) (σ : Env) (K : List Frame)
-  | const (c : Name) (K : List Frame)
-  | ret (v : Val) (K : List Frame)
+  | eval (c : Code .pure) (σ : Env) (κ : List Frame)
+  | evalLet (e : LetValue .pure) (σ : Env) (κ : List Frame)
+  | const (c : Name) (κ : List Frame)
+  | ret (v : Val) (κ : List Frame)
 
 inductive Step : State → State → Prop
-  | letE : Step (.eval (.let d k) σ K) (.evalLet d.value σ (.letE d.fvarId k σ :: K))
-  | zeta : Step (.ret v (.letE x k σ :: K)) (.eval k (Env.set σ x v) K)
-  | fun : Step (.eval (.fun (.mk f n ps t b) k) σ K) (.eval k (Env.set σ f (.clo σ (paramIds ps, b))) K)
-  | jp : Step (.eval (.jp (.mk f n ps t b) k) σ K) (.eval k (Env.set σ f (.clo σ (paramIds ps, b))) K)
+  | letE : Step (.eval (.let d k) σ κ) (.evalLet d.value σ (.letE d.fvarId k σ :: κ))
+  | zeta : Step (.ret v (.letE x k σ :: κ)) (.eval k (Env.set σ x v) κ)
+  | fun : Step (.eval (.fun (.mk f n ps t b) k) σ κ) (.eval k (Env.set σ f (.clo σ (paramIds ps, b))) κ)
+  | jp : Step (.eval (.jp (.mk f n ps t b) k) σ κ) (.eval k (Env.set σ f (.clo σ (paramIds ps, b))) κ)
   | jmp : σ j = some (.clo σ' (ps, b)) → Env.args σ as = some vs → vs.length = ps.length →
-      Step (.eval (.jmp j as) σ K) (.eval b (Env.bind σ' ps vs) K)
-  | iota : σ x = some v → view (Γ.ctors T) v = some (k, vs) → altFor k alts.toList = some (ps, b) →
-      Step (.eval (.cases (.mk T t x alts)) σ K) (.eval b (Env.bind σ ps vs) K)
-  | return : σ x = some v → Step (.eval (.return x) σ K) (.ret v K)
-  | erased : Step (.evalLet .erased σ K) (.ret .erased K)
-  | lit : Step (.evalLet (.lit l) σ K) (.ret (.lit l) K)
-  | proj : σ x = some v → field i v = some w → Step (.evalLet (.proj S i x) σ K) (.ret w K)
-  | app : σ f = some v → Env.args σ as = some vs → Step (.evalLet (.fvar f as) σ K) (.ret v (vs.map .arg ++ K))
-  | constApp : Env.args σ as = some vs → Step (.evalLet (.const c us as) σ K) (.const c (vs.map .arg ++ K))
-  | delta : Γ.decl c = some (.defn ([], b)) → Step (.const c K) (.eval b (fun _ => none) K)
-  | lam : Γ.decl c = some (.defn (p :: ps, b)) → Step (.const c K) (.ret (.clo (fun _ => none) (p :: ps, b)) K)
-  | const : Γ.decl c = some d → construct d c [] = some v → Step (.const c K) (.ret v K)
-  | arg : Step (.ret f (.arg v :: K)) (.ret v (.fn f :: K))
-  | appErased : Step (.ret a (.fn .erased :: K)) (.ret .erased K)
-  | beta : Step (.ret a (.fn (.clo σ ([p], b)) :: K)) (.eval b (Env.set σ p a) K)
-  | more : Step (.ret a (.fn (.clo σ (p :: q :: ps, b)) :: K)) (.ret (.clo (Env.set σ p a) (q :: ps, b)) K)
-  | pap : Γ.decl c = some d → construct d c (as ++ [a]) = some v → Step (.ret a (.fn (.pap c as) :: K)) (.ret v K)
+      Step (.eval (.jmp j as) σ κ) (.eval b (Env.setN σ' ps vs) κ)
+  | iota : σ x = some v → selectAlt (Γ.ctors T) alts.toList v = some ((ps, b), vs) →
+      Step (.eval (.cases (.mk T t x alts)) σ κ) (.eval b (Env.setN σ ps vs) κ)
+  | return : σ x = some v → Step (.eval (.return x) σ κ) (.ret v κ)
+  | erased : Step (.evalLet .erased σ κ) (.ret .erased κ)
+  | lit : Step (.evalLet (.lit l) σ κ) (.ret (.lit l) κ)
+  | proj : σ x = some v → v.field? i = some w → Step (.evalLet (.proj S i x) σ κ) (.ret w κ)
+  | app : σ f = some v → Env.args σ as = some vs → Step (.evalLet (.fvar f as) σ κ) (.ret v (vs.map .arg ++ κ))
+  | constApp : Env.args σ as = some vs → Step (.evalLet (.const c us as) σ κ) (.const c (vs.map .arg ++ κ))
+  | delta : Γ.decl c = some (.defn ([], b)) → Step (.const c κ) (.eval b (fun _ => none) κ)
+  | lam : Γ.decl c = some (.defn (ps, b)) → ps ≠ [] → Step (.const c κ) (.ret (.clo (fun _ => none) (ps, b)) κ)
+  | const : Γ.decl c = some d → construct d c [] = some v → Step (.const c κ) (.ret v κ)
+  | arg : Step (.ret f (.arg v :: κ)) (.ret v (.fn f :: κ))
+  | appErased : Step (.ret a (.fn .erased :: κ)) (.ret .erased κ)
+  | beta : Step (.ret a (.fn (.clo σ ([p], b)) :: κ)) (.eval b (Env.set σ p a) κ)
+  | more : ps ≠ [] → Step (.ret a (.fn (.clo σ (p :: ps, b)) :: κ)) (.ret (.clo (Env.set σ p a) (ps, b)) κ)
+  | pap : Γ.decl c = some d → construct d c (as ++ [a]) = some v → Step (.ret a (.fn (.pap c as) :: κ)) (.ret v κ)
 
-def State.Final (s : State) : Prop := ∃ v, s = .ret v []
+def State.isFinal : State → Bool
+  | .ret _ [] => true
+  | _ => false
+
+@[grind =] theorem State.isFinal_eval : (State.eval c σ κ).isFinal = false := rfl
+@[grind =] theorem State.isFinal_evalLet : (State.evalLet e σ κ).isFinal = false := rfl
+@[grind =] theorem State.isFinal_const : (State.const c κ).isFinal = false := rfl
+@[grind =] theorem State.isFinal_nil : (State.ret v []).isFinal = true := rfl
+@[grind =] theorem State.isFinal_cons : (State.ret v (F :: κ)).isFinal = false := rfl
 
 def State.init (c : Name) : State := .const c []
 

@@ -1,5 +1,10 @@
-import OpSem.Expr.Val
+module
+
+public import OpSem.Expr.Val
+
 open Lean
+
+@[expose] public section
 
 namespace OpSem
 
@@ -13,44 +18,46 @@ inductive Frame where
   | fn (f : Val)
   | letE (body : Expr) (ρ : Env Val)
   | proj (i : Nat)
-  | elim (ctors : List (Name × Nat)) (minors : List Expr) (ρ : Env Val)
-
-/-- The argument frame for the value `v`. -/
-def Frame.value (v : Val) : Frame := .arg (.bvar 0) (Env.push {} v)
+  | elim (alts : List Alt) (ρ : Env Val)
 
 /-- The states of a CEK machine. -/
 inductive State where
-  | eval (e : Expr) (ρ : Env Val) (K : List Frame)
-  | ret (v : Val) (K : List Frame)
+  | eval (e : Expr) (ρ : Env Val) (κ : List Frame)
+  | ret (v : Val) (κ : List Frame)
 
 inductive Step : State → State → Prop
-  | bvar : ρ.bvars[i]? = some v → Step (.eval (.bvar i) ρ K) (.ret v K)
-  | fvar : ρ.fvars x = some v → Step (.eval (.fvar x) ρ K) (.ret v K)
-  | lit : Step (.eval (.lit l) ρ K) (.ret (.lit l) K)
-  | lam : Step (.eval (.lam x t b bi) ρ K) (.ret (.clo ρ b) K)
-  | sort : Step (.eval (.sort u) ρ K) (.ret .erased K)
-  | forallE : Step (.eval (.forallE x t b bi) ρ K) (.ret .erased K)
-  | mvar : Step (.eval (.mvar m) ρ K) (.ret .erased K)
-  | mdata : Step (.eval (.mdata m e) ρ K) (.eval e ρ K)
+  | bvar : ρ.bvars[i]? = some v → Step (.eval (.bvar i) ρ κ) (.ret v κ)
+  | fvar : ρ.fvars x = some v → Step (.eval (.fvar x) ρ κ) (.ret v κ)
+  | lit : Step (.eval (.lit l) ρ κ) (.ret (.lit l) κ)
+  | lam : Step (.eval (.lam x t b bi) ρ κ) (.ret (.clo ρ b) κ)
+  | sort : Step (.eval (.sort u) ρ κ) (.ret .erased κ)
+  | forallE : Step (.eval (.forallE x t b bi) ρ κ) (.ret .erased κ)
+  | mvar : Step (.eval (.mvar m) ρ κ) (.ret .erased κ)
+  | mdata : Step (.eval (.mdata m e) ρ κ) (.eval e ρ κ)
   | delta : Δ.decl c = some (.defn b) →
-      Step (.eval (.const c us) ρ K) (.eval b {} K)
+      Step (.eval (.const c us) ρ κ) (.eval b {} κ)
   | const : Δ.decl c = some d → construct d c [] = some v →
-      Step (.eval (.const c us) ρ K) (.ret v K)
-  | app : Δ.elimApp? (.app f a) = none → Step (.eval (.app f a) ρ K) (.eval f ρ (.arg a ρ :: K))
-  | arg : Step (.ret f (.arg a ρ :: K)) (.eval a ρ (.fn f :: K))
-  | beta : Step (.ret a (.fn (.clo ρ b) :: K)) (.eval b (ρ.push a) K)
-  | erased : Step (.ret a (.fn .erased :: K)) (.ret .erased K)
+      Step (.eval (.const c us) ρ κ) (.ret v κ)
+  | app : Δ.elimApp? (.app f a) = none → Step (.eval (.app f a) ρ κ) (.eval f ρ (.arg a ρ :: κ))
+  | arg : Step (.ret f (.arg a ρ :: κ)) (.eval a ρ (.fn f :: κ))
+  | beta : Step (.ret a (.fn (.clo ρ b) :: κ)) (.eval b (ρ.push a) κ)
+  | erased : Step (.ret a (.fn .erased :: κ)) (.ret .erased κ)
   | pap : Δ.decl c = some d → construct d c (as ++ [a]) = some v →
-      Step (.ret a (.fn (.pap c as) :: K)) (.ret v K)
-  | letE : Step (.eval (.letE x t e b nd) ρ K) (.eval e ρ (.letE b ρ :: K))
-  | zeta : Step (.ret v (.letE b ρ :: K)) (.eval b (ρ.push v) K)
-  | projE : Step (.eval (.proj S i e) ρ K) (.eval e ρ (.proj i :: K))
-  | proj : field i v = some w → Step (.ret v (.proj i :: K)) (.ret w K)
-  | elim : Δ.elimApp? e = some (major, ks, ms) → Step (.eval e ρ K) (.eval major ρ (.elim ks ms ρ :: K))
-  | iota : view ks v = some (k, vs) → (ks.map (·.1)).idxOf? k = some i → ms[i]? = some m →
-      Step (.ret v (.elim ks ms ρ :: K)) (.eval m ρ (vs.map .value ++ K))
+      Step (.ret a (.fn (.pap c as) :: κ)) (.ret v κ)
+  | letE : Step (.eval (.letE x t e b nd) ρ κ) (.eval e ρ (.letE b ρ :: κ))
+  | zeta : Step (.ret v (.letE b ρ :: κ)) (.eval b (ρ.push v) κ)
+  | projE : Step (.eval (.proj S i e) ρ κ) (.eval e ρ (.proj i :: κ))
+  | proj : v.field? i = some w → Step (.ret v (.proj i :: κ)) (.ret w κ)
+  | elim : Δ.elimApp? e = some (major, alts) → Step (.eval e ρ κ) (.eval major ρ (.elim alts ρ :: κ))
+  | iota : selectAlt alts v = some (b, vs) → Step (.ret v (.elim alts ρ :: κ)) (.eval b (ρ.pushN vs) κ)
 
-def State.Final (s : State) : Prop := ∃ v, s = .ret v []
+def State.isFinal : State → Bool
+  | .ret _ [] => true
+  | _ => false
+
+@[grind =] theorem State.isFinal_eval : (State.eval e ρ κ).isFinal = false := rfl
+@[grind =] theorem State.isFinal_nil : (State.ret v []).isFinal = true := rfl
+@[grind =] theorem State.isFinal_cons : (State.ret v (F :: κ)).isFinal = false := rfl
 
 def State.init (c : Name) : State := .eval (.const c []) {} []
 

@@ -51,7 +51,7 @@ where fields ks := ks.mapM fun k => do
   return (k, cv.numFields)
 
 /-- The program that `toLCNF` compiles for `e`: types and proofs are `◾`, head constants are
-rewritten, and each `cases` has all its arguments. -/
+rewritten, and each eliminator has all its arguments and a lambda for each field. -/
 partial def prep (e : Expr) : MetaM Expr := do
   if e matches .sort _ | .forallE .. then return .mvar ⟨.anonymous⟩
   let t ← inferType e
@@ -59,9 +59,13 @@ partial def prep (e : Expr) : MetaM Expr := do
   if let .const c us := e.getAppFn then
     let as := e.getAppArgs
     if let some e ← rewriteHead? c us as then return ← prep e
-    if let some { arity := n, .. } ← elim? c then
-      if as.size < n then return ← prep (← forallBoundedTelescope t (n - as.size) fun xs _ =>
+    if let some r ← elim? c then
+      if as.size < r.arity then return ← prep (← forallBoundedTelescope t (r.arity - as.size) fun xs _ =>
         mkLambdaFVars xs (mkAppN e xs))
+      return mkAppN (.const c us) (← as.mapIdxM fun i a =>
+        if i < r.minors then prep a else match r.ctors[i - r.minors]? with
+          | some (_, n) => minor n a
+          | none => prep a)
   match e with
   | .app f a => return .app (← prep' f) (← prep a)
   | .lam n t b bi => withLocalDecl n bi t fun x => return .lam n t ((← prep (b.instantiate1 x)).abstract #[x]) bi
@@ -70,6 +74,12 @@ partial def prep (e : Expr) : MetaM Expr := do
   | .proj S i e => return .proj S i (← prep e)
   | e => return e
 where
+  /-- A minor premise as `n` lambdas. -/
+  minor (n : Nat) (m : Expr) : MetaM Expr := do
+    forallBoundedTelescope (← inferType m) n fun xs _ => do
+      if xs.size < n then throwError "minor premise with fewer than {n} arguments{indentExpr m}"
+      let b := (← prep (m.beta xs)).abstract xs
+      return xs.foldr (init := b) fun _ b => .lam `x (.mvar ⟨.anonymous⟩) b .default
   /-- The function part of an application whose head is final. -/
   prep' : Expr → MetaM Expr
     | .app f a => return .app (← prep' f) (← prep a)

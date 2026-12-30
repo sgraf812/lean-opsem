@@ -88,7 +88,7 @@ def Expr.lang : Lang Val Decl Expr where
   nat n := .lit (.natVal n)
   nat? | .lit (.natVal n) => some n | _ => none
   data := .data
-  field := field
+  field := Val.field?
   defn := .defn
   ctor := .ctor
   prim := .prim
@@ -101,7 +101,7 @@ def LCNF.Pure.lang : Lang Val Decl Fn where
   nat n := .lit (.nat n)
   nat? | .lit (.nat n) => some n | _ => none
   data := .data
-  field := field
+  field := Val.field?
   defn := .defn
   ctor := .ctor
   prim := .prim
@@ -121,7 +121,7 @@ def runBoth (c : Name) (fuel : Nat := 10000) : MetaM (Run Expr.Val × Run LCNF.P
   for T in Γ.toList.flatMap fun (_, d) => LCNF.Pure.lang.uses d do
     if (← getEnv).find? T matches some (.inductInfo _) then
       if let some e ← elim? (mkCasesOnName T) then ts := ts.insert T e.ctors
-  return (Expr.eval ⟨Δ.find?, es.find?⟩ fuel (.const c []) {}, LCNF.Pure.const ⟨Γ.find?, fun T => (ts.find? T).getD []⟩ fuel c)
+  return (Expr.eval ⟨Δ.find?, es.find?⟩ (.const c []) {} fuel, LCNF.Pure.const ⟨Γ.find?, fun T => (ts.find? T).getD []⟩ c fuel)
 
 partial def Expr.Val.show : Val → String
   | .erased => "◾" | .lit (.natVal n) => toString n | .lit (.strVal s) => toString (repr s) | .lit _ => "lit"

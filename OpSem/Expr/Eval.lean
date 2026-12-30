@@ -1,6 +1,11 @@
-import OpSem.Expr.Val
-import OpSem.Machine.Run
+module
+
+public import OpSem.Expr.Val
+public import OpSem.Run
+
 open Lean
+
+@[expose] public section
 
 namespace OpSem
 
@@ -9,47 +14,37 @@ namespace Expr
 variable (Δ : Decls)
 
 mutual
-def eval (fuel : Nat) (e : Expr) (ρ : Env Val) : Run Val :=
-  match fuel with
+/-- The outcome of `e` in the environment `ρ` with the fuel in the last argument. -/
+def eval (e : Expr) (ρ : Env Val) : Nat → Run Val
   | 0 => .timeout
   | n + 1 =>
-  match Δ.elimApp? e with
-  | some (major, ks, minors) => do
-    let (k, vs) ← view ks (← eval n major ρ)
-    let minor ← minors[← (ks.map (·.1)).idxOf? k]?
-    applyN n (← eval n minor ρ) vs
-  | none => match e with
-    | .bvar i => ρ.bvars[i]?
-    | .fvar x => ρ.fvars x
-    | .lit l => return .lit l
-    | .lam _ _ b _ => return .clo ρ b
-    | .sort _ | .forallE .. | .mvar _ => return .erased
-    | .mdata _ e => eval n e ρ
-    | .letE _ _ e b _ => do eval n b (ρ.push (← eval n e ρ))
-    | .proj _ i s => do field i (← eval n s ρ)
-    | .const c _ => do
-      match ← Δ.decl c with
-      | .defn b => eval n b {}
-      | d => construct d c []
-    | .app f a => do apply n (← eval n f ρ) (← eval n a ρ)
+    match Δ.elimApp? e with
+    | some (major, alts) => do
+      let (b, vs) ← selectAlt alts (← eval major ρ n)
+      eval b (ρ.pushN vs) n
+    | none => match e with
+      | .bvar i => ρ.bvars[i]?
+      | .fvar x => ρ.fvars x
+      | .lit l => return .lit l
+      | .lam _ _ b _ => return .clo ρ b
+      | .sort _ | .forallE .. | .mvar _ => return .erased
+      | .mdata _ e => eval e ρ n
+      | .letE _ _ e b _ => do eval b (ρ.push (← eval e ρ n)) n
+      | .proj _ i s => do (← eval s ρ n).field? i
+      | .const c _ => do
+        match ← Δ.decl c with
+        | .defn b => eval b {} n
+        | d => construct d c []
+      | .app f a => do apply (← eval f ρ n) (← eval a ρ n) n
 
-def apply (fuel : Nat) (f a : Val) : Run Val :=
-  match fuel with
+def apply (f a : Val) : Nat → Run Val
   | 0 => .timeout
   | n + 1 =>
-  match f with
-  | .erased => return .erased
-  | .clo ρ b => eval n b (ρ.push a)
-  | .pap c as => do construct (← Δ.decl c) c (as ++ [a])
-  | _ => .stuck
-
-def applyN (fuel : Nat) (f : Val) (as : List Val) : Run Val :=
-  match fuel with
-  | 0 => .timeout
-  | n + 1 =>
-  match as with
-  | [] => return f
-  | a :: as => do applyN n (← apply n f a) as
+    match f with
+    | .erased => return .erased
+    | .clo ρ b => eval b (ρ.push a) n
+    | .pap c as => do construct (← Δ.decl c) c (as ++ [a])
+    | _ => .stuck
 end
 
 end Expr

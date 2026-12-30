@@ -1,7 +1,13 @@
-import OpSem.Expr.Step
-import OpSem.Expr.Eval
-import OpSem.Machine.Runs
-open Lean
+module
+
+public import OpSem.Expr.Step
+public import OpSem.Expr.Eval
+public import OpSem.Runs
+import all Lean.Expr
+
+open Lean Relation
+
+public section
 
 namespace OpSem
 
@@ -14,117 +20,95 @@ theorem Decls.elimApp?_eq_none {e : Expr} (h : ∀ c us, e.getAppFn ≠ .const c
   · exact absurd ‹_› (h _ _)
   · rfl
 
-theorem Decls.elimApp?_const : Δ.elimApp? (.const c us) = none := by
+local macro "no_elim" : tactic => `(tactic| exact Decls.elimApp?_eq_none (by intro _ _; simp [Lean.Expr.getAppFn]))
+
+@[grind =] theorem elimApp?_bvar : Δ.elimApp? (.bvar i) = none := by no_elim
+@[grind =] theorem elimApp?_fvar : Δ.elimApp? (.fvar x) = none := by no_elim
+@[grind =] theorem elimApp?_lit : Δ.elimApp? (.lit l) = none := by no_elim
+@[grind =] theorem elimApp?_lam : Δ.elimApp? (.lam x t b bi) = none := by no_elim
+@[grind =] theorem elimApp?_sort : Δ.elimApp? (.sort u) = none := by no_elim
+@[grind =] theorem elimApp?_forallE : Δ.elimApp? (.forallE x t b bi) = none := by no_elim
+@[grind =] theorem elimApp?_mvar : Δ.elimApp? (.mvar m) = none := by no_elim
+@[grind =] theorem elimApp?_mdata : Δ.elimApp? (.mdata m e) = none := by no_elim
+@[grind =] theorem elimApp?_letE : Δ.elimApp? (.letE x t e b nd) = none := by no_elim
+@[grind =] theorem elimApp?_proj : Δ.elimApp? (.proj S i e) = none := by no_elim
+@[grind =] theorem elimApp?_const : Δ.elimApp? (.const c us) = none := by
   have : (Expr.const c us).getAppArgs.toList = [] := by
     apply List.eq_nil_of_length_eq_zero
     rw [Array.length_toList]
     rfl
-  simp [Decls.elimApp?, Lean.Expr.getAppFn, this]
+  simp only [Decls.elimApp?, Lean.Expr.getAppFn, this]
+  cases Δ.elim c <;> simp
 
-local macro "no_elim" : tactic => `(tactic| exact Decls.elimApp?_eq_none (by intro _ _; simp [Lean.Expr.getAppFn]))
+attribute [grind cases] Step
 
-theorem Step.det (h : Step Δ s t) (h' : Step Δ s u) : t = u := by
-  have := @Decls.elimApp?_const Δ
-  have a {i} : Δ.elimApp? (.bvar i) = none := by no_elim
-  have b {i} : Δ.elimApp? (.fvar i) = none := by no_elim
-  have c {i} : Δ.elimApp? (.lit i) = none := by no_elim
-  have d {i j k l} : Δ.elimApp? (.lam i j k l) = none := by no_elim
-  have e {i} : Δ.elimApp? (.sort i) = none := by no_elim
-  have f {i j k l} : Δ.elimApp? (.forallE i j k l) = none := by no_elim
-  have g {i} : Δ.elimApp? (.mvar i) = none := by no_elim
-  have h {i j} : Δ.elimApp? (.mdata i j) = none := by no_elim
-  have i {i j k l m} : Δ.elimApp? (.letE i j k l m) = none := by no_elim
-  have j {i j k} : Δ.elimApp? (.proj i j k) = none := by no_elim
-  cases ‹Step Δ s t› <;> cases h' <;> simp_all [construct]
-  all_goals first | (rename Bool => nd; cases nd <;> simp_all; done) | (subst_vars; simp_all)
+theorem Step.not_normal (h : Step Δ s t) (h' : Normal (Step Δ) s) : False := h'.not_rel h
+theorem Step.runs_silent (h : Step Δ s t) (h' : Runs (Step Δ) final ret n κ t x) :
+    Runs (Step Δ) final ret n κ s x := .silent h h'
+theorem Step.runs_step (h : Step Δ s t) (h' : Runs (Step Δ) final ret n κ t x) :
+    Runs (Step Δ) final ret (n + 1) κ s x := .step h h'
+grind_pattern Step.not_normal => Normal (Step Δ) s, Step Δ s t
+grind_pattern Step.runs_silent => Runs (Step Δ) final ret n κ s x, Step Δ s t
+grind_pattern Step.runs_step => Runs (Step Δ) final ret (n + 1) κ s x, Step Δ s t
 
-theorem State.Final.irred : State.Final s → ¬ Step Δ s t := by rintro ⟨v, rfl⟩ h; cases h
+grind_pattern Step.bvar => Normal (Step Δ) (State.eval (.bvar i) ρ κ), some v
+grind_pattern Step.fvar => Normal (Step Δ) (State.eval (.fvar x) ρ κ), some v
+grind_pattern Step.lit => Normal (Step Δ) (State.eval (.lit l) ρ κ)
+grind_pattern Step.lam => Normal (Step Δ) (State.eval (.lam x t b bi) ρ κ)
+grind_pattern Step.sort => Normal (Step Δ) (State.eval (.sort u) ρ κ)
+grind_pattern Step.forallE => Normal (Step Δ) (State.eval (.forallE x t b bi) ρ κ)
+grind_pattern Step.mvar => Normal (Step Δ) (State.eval (.mvar m) ρ κ)
+grind_pattern Step.mdata => Normal (Step Δ) (State.eval (.mdata m e) ρ κ)
+grind_pattern Step.delta => Normal (Step Δ) (State.eval (.const c us) ρ κ), some (Decl.defn b)
+grind_pattern Step.const => Normal (Step Δ) (State.eval (.const c us) ρ κ), some d, construct d c [], some v
+grind_pattern Step.app => Normal (Step Δ) (State.eval (.app f a) ρ κ)
+grind_pattern Step.arg => Normal (Step Δ) (State.ret f (.arg a ρ :: κ))
+grind_pattern Step.beta => Normal (Step Δ) (State.ret a (.fn (.clo ρ b) :: κ))
+grind_pattern Step.erased => Normal (Step Δ) (State.ret a (.fn .erased :: κ))
+grind_pattern Step.pap => Normal (Step Δ) (State.ret a (.fn (.pap c as) :: κ)), some d, construct d c (as ++ [a]), some v
+grind_pattern Step.letE => Normal (Step Δ) (State.eval (.letE x t e b nd) ρ κ)
+grind_pattern Step.zeta => Normal (Step Δ) (State.ret v (.letE b ρ :: κ))
+grind_pattern Step.projE => Normal (Step Δ) (State.eval (.proj S i e) ρ κ)
+grind_pattern Step.proj => Normal (Step Δ) (State.ret v (.proj i :: κ)), some w
+grind_pattern Step.elim => Normal (Step Δ) (State.eval e ρ κ), Δ.elimApp? e, some (major, alts)
+grind_pattern Step.iota => Normal (Step Δ) (State.ret v (.elim alts ρ :: κ)), some (b, vs)
 
-local macro "no_step" : tactic => `(tactic|
-  exact Runs.stuck (by rintro ⟨_, h⟩; cases h) (by intro _ h; cases h <;> first | (simp_all [construct]; done) | grind [construct]))
+theorem Step.deterministic : Deterministic (Step Δ) := by
+  intro s t u h h'
+  grind [construct]
 
-theorem eval_runs : ∀ n,
-    (∀ e ρ K, Runs (Step Δ) State.Final n (.ret · K) (.eval e ρ K) (eval Δ n e ρ)) ∧
-    (∀ f a K, Runs (Step Δ) State.Final n (.ret · K) (.ret a (.fn f :: K)) (apply Δ n f a)) ∧
-    (∀ f vs K, Runs (Step Δ) State.Final n (.ret · K) (.ret f (vs.map .value ++ K)) (applyN Δ n f vs)) := by
-  intro n
-  induction n with
-  | zero => exact ⟨fun _ _ _ => .zero, fun _ _ _ => .zero, fun _ _ _ => .zero⟩
-  | succ n ih =>
-    obtain ⟨h₁, h₂, h₃⟩ := ih
-    refine ⟨fun e ρ K => ?_, fun f a K => ?_, fun f as K => ?_⟩
-    · rw [eval.eq_def]; dsimp only
-      split
-      · rename_i major ks ms he
-        refine .step (.elim he) (.bind (k := (.ret · (.elim ks ms ρ :: K))) (h₁ ..) fun v => ?_)
-        match hv : view ks v with
-        | none => no_step
-        | some (k, vs) =>
-        match hi : (ks.map (·.1)).idxOf? k with
-        | none => simp only [hi, Run.lift_some, Run.lift_none, Run.ok_bind, Run.stuck_bind]; no_step
-        | some i =>
-        match hm : ms[i]? with
-        | none => simp only [hi, hm, Run.lift_some, Run.lift_none, Run.ok_bind, Run.stuck_bind]; no_step
-        | some m =>
-        simp only [hi, hm, Run.lift_some, Run.ok_bind]
-        exact .trans ⟨1, .head (.iota hv hi hm) .refl⟩ (.bind (h₁ ..) fun f => h₃ ..)
-      · rename_i he
-        split
-        · rename_i i
-          match h : ρ.bvars[i]? with
-          | none => no_step
-          | some v => exact .step (.bvar h) .ret
-        · rename_i x
-          match h : ρ.fvars x with
-          | none => no_step
-          | some v => exact .step (.fvar h) .ret
-        · exact .step .lit .ret
-        · exact .step .lam .ret
-        · exact .step .sort .ret
-        · exact .step .forallE .ret
-        · exact .step .mvar .ret
-        · exact .step .mdata (h₁ ..)
-        · exact .step .letE (.bind (h₁ ..) fun v => .trans ⟨1, .head .zeta .refl⟩ (h₁ ..))
-        · rename_i i s
-          refine .step .projE (.bind (h₁ ..) fun v => ?_)
-          match h : field i v with
-          | none => no_step
-          | some v => exact .trans ⟨1, .head (.proj h) .refl⟩ .ret
-        · rename_i c us
-          match h : Δ.decl c with
-          | none => no_step
-          | some (.defn b) => exact .step (.delta h) (h₁ ..)
-          | some (.ctor p f) =>
-            match h' : construct (.ctor p f) c [] with
-            | none => simp only [h', Run.lift_some, Run.lift_none, Run.ok_bind]; no_step
-            | some v => simp only [h', Run.lift_some, Run.ok_bind]; exact .step (.const h h') .ret
-          | some (.prim p f) =>
-            match h' : construct (.prim p f) c [] with
-            | none => simp only [h', Run.lift_some, Run.lift_none, Run.ok_bind]; no_step
-            | some v => simp only [h', Run.lift_some, Run.ok_bind]; exact .step (.const h h') .ret
-        · exact .step (.app he) (.bind (h₁ ..) fun f => .trans ⟨1, .head .arg .refl⟩ (.bind (h₁ ..) fun a => h₂ ..))
-    · rw [apply.eq_def]; dsimp only
-      split
-      · exact .step .erased .ret
-      · exact .step .beta (h₁ ..)
-      · rename_i c as
-        match h : Δ.decl c with
-        | none => no_step
-        | some d =>
-          match h' : construct d c (as ++ [a]) with
-          | none => simp only [h', Run.lift_some, Run.lift_none, Run.ok_bind]; no_step
-          | some v => simp only [h', Run.lift_some, Run.ok_bind]; exact .step (.pap h h') .ret
-      · no_step
-    · rw [applyN.eq_def]; dsimp only
-      split
-      · exact .ret
-      · exact .step .arg (.trans ⟨1, .head (.bvar rfl) .refl⟩ <| .bind (h₂ ..) fun g => h₃ ..)
+theorem State.normal_of_isFinal {s : State} (h : s.isFinal) : Normal (Step Δ) s := by
+  rintro ⟨t, h'⟩
+  grind [cases State, cases List]
 
-theorem steps_iff : Steps (Step Δ) (.eval e ρ []) (.ret v []) ↔ ∃ n, eval Δ n e ρ = .ok v :=
-  Runs.ok_iff (R := Step Δ) (F := State.Final) (k := (State.ret · [])) Step.det State.Final.irred (fun _ => ⟨_, rfl⟩) (fun h => (State.ret.inj h).1) fun n => (eval_runs n).1 e ρ []
+/-- The interpreter with fuel `n` computes the outcomes of the machine. -/
+structure Adequate (Δ : Decls) (n : Nat) : Prop where
+  eval : ∀ e ρ κ, Runs (Step Δ) State.isFinal .ret n κ (.eval e ρ κ) (eval Δ e ρ n)
+  apply : ∀ f a κ, Runs (Step Δ) State.isFinal .ret n κ (.ret a (.fn f :: κ)) (apply Δ f a n)
 
-theorem safe_iff : Safe (Step Δ) State.Final (.eval e ρ []) ↔ ∀ n, eval Δ n e ρ ≠ .stuck :=
-  Runs.safe_iff (R := Step Δ) (F := State.Final) (k := (State.ret · [])) Step.det State.Final.irred (fun _ => ⟨_, rfl⟩) fun n => (eval_runs n).1 e ρ []
+grind_pattern Adequate.eval => Adequate Δ n, State.eval e ρ κ, Expr.eval Δ e ρ n
+grind_pattern Adequate.apply => Adequate Δ n, State.ret a (.fn f :: κ), Expr.apply Δ f a n
+
+theorem adequate : ∀ n, Adequate Δ n
+  | 0 => ⟨fun _ _ _ => .zero, fun _ _ _ => .zero⟩
+  | n + 1 => by
+    have ih := adequate n
+    constructor
+    · intro e ρ κ
+      rw [eval.eq_def]
+      cases e <;> grind (gen := 20)
+    · intro f a κ
+      rw [apply.eq_def]
+      grind (gen := 20)
+
+theorem steps_iff : Steps (Step Δ) (.eval e ρ []) (.ret v []) ↔ ∃ n, eval Δ e ρ n = .ok v :=
+  Runs.ok_iff Step.deterministic State.normal_of_isFinal (fun _ => rfl)
+    (fun h => (State.ret.inj h).1) fun n => (adequate n).eval e ρ []
+
+theorem safe_iff : Safe (Step Δ) State.isFinal (.eval e ρ []) ↔ ∀ n, eval Δ e ρ n ≠ .stuck :=
+  Runs.safe_iff (ret := .ret) Step.deterministic State.normal_of_isFinal (fun _ => rfl)
+    fun n => (adequate n).eval e ρ []
+
 end Expr
 
 end OpSem

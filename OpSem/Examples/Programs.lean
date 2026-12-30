@@ -15,11 +15,11 @@ def joined : Code .pure :=
     (.let (l 3 (.const `Pair [] #[.fvar (v 2), .fvar (v 2)])) (.return (v 3)))) <|
   .let (l 4 (.lit (.nat 3))) <| .jmp (v 1) #[.fvar (v 4)]
 
-example : LCNF.Pure.eval ⟨fun c => if c = `Pair then some (.ctor 0 2) else none, fun _ => []⟩ (n + 9) joined (fun _ => none) =
+example : LCNF.Pure.eval ⟨fun c => if c = `Pair then some (.ctor 0 2) else none, fun _ => []⟩ joined (fun _ => none) (n + 9) =
     .ok (.data `Pair [.lit (.nat 3), .lit (.nat 3)]) := rfl
 
-example : Expr.apply Δ (n + 1) .erased a = .ok .erased := rfl
-example : Expr.apply Δ (n + 1) (.lit (.natVal 3)) a = .stuck := rfl
+example : Expr.apply Δ .erased a (n + 1) = .ok .erased := rfl
+example : Expr.apply Δ (.lit (.natVal 3)) a (n + 1) = .stuck := rfl
 
 inductive Col3 | r | g | b
 partial def spin (n : Nat) : Nat := spin (n + 1)
@@ -209,10 +209,25 @@ unsafe def erasedBool : Nat := match (unsafeCast True : Bool) with | true => 1 |
 #guard_msgs in
 #opsem_eval erasedBool
 
+def minorVar (f : Nat → Nat → Nat) (p : Nat × Nat) : Nat := Prod.casesOn (motive := fun _ => Nat) p f
+def minor1 := minorVar (· - ·) (7, 3)
+/-- info: 4 -/
+#guard_msgs in
+#opsem_eval minor1
+def minor2 (n : Nat) : Nat := Nat.casesOn (motive := fun _ => Nat → Nat) n id Nat.add 5
+def minor3 := minor2 0 + 10 * minor2 3
+/-- info: 75 -/
+#guard_msgs in
+#opsem_eval minor3
+def minorProof : Nat := (Nat.casesOn (motive := fun _ => {n : Nat // n = n}) 2 ⟨0, rfl⟩ fun n => ⟨n, rfl⟩).1
+/-- info: 1 -/
+#guard_msgs in
+#opsem_eval minorProof
+
 /-- `let x₁ := ◾; cases x₁ | _ => x₂`, where `x₁ : T` -/
 def erasedDefault (T : Name) (ks : List (Name × Nat)) : Run LCNF.Pure.Val :=
-  LCNF.Pure.eval ⟨fun _ => none, fun _ => ks⟩ 9 (.let (l 1 .erased) (.cases (.mk T (.sort 0) (v 1)
-    #[.default (.return (v 2))]))) fun _ => some (.lit (.nat 2))
+  LCNF.Pure.eval ⟨fun _ => none, fun _ => ks⟩ (.let (l 1 .erased) (.cases (.mk T (.sort 0) (v 1)
+    #[.default (.return (v 2))]))) (fun _ => some (.lit (.nat 2))) 9
 example : erasedDefault ``PUnit [(``PUnit.unit, 0)] = .ok (.lit (.nat 2)) := rfl
 example : erasedDefault ``Bool [(``false, 0), (``true, 0)] = .stuck := rfl
 
