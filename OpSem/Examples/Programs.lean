@@ -304,9 +304,59 @@ structure Indexed (n : Nat) where w : Nat
 #guard_msgs in
 #opsem_eval (Indexed.mk 3 : Indexed (spin 0)).w
 
+inductive Ten | c0 | c1 | c2 | c3 | c4 | c5 | c6 | c7 | c8 | c9
+def nestedDefaults (x0 x1 x2 x3 x4 x5 : Ten) : Nat :=
+  match x0 with
+  | .c0 => 0
+  | _ => match x1 with
+  | .c0 => 1
+  | _ => match x2 with
+  | .c0 => 2
+  | _ => match x3 with
+  | .c0 => 3
+  | _ => match x4 with
+  | .c0 => 4
+  | _ => match x5 with
+  | .c0 => 5
+  | _ => 6
+/-- info: 6 -/
+#guard_msgs in
+#opsem_eval nestedDefaults .c1 .c1 .c1 .c1 .c1 .c1
+def nestedOverlaps (a b c : Bool) (n : Nat) : Nat :=
+  match a, b, c with
+  | true, true, true => 1
+  | _, _, _ => match a, b, c with
+  | true, true, false => 2
+  | _, _, _ => match a, b, c with
+  | true, false, true => 3
+  | _, _, _ => match a, b, c with
+  | true, false, false => 4
+  | _, _, _ => match a, b, c with
+  | false, true, true => 5
+  | _, _, _ => match a, b, c with
+  | false, true, false => 6
+  | _, _, _ => match a, b, c with
+  | false, false, true => 7
+  | _, _, _ => n
+/-- info: 9 -/
+#guard_msgs in
+#opsem_eval nestedOverlaps false false false 9
+
 /-- info: (List.cons 14 (List.cons 11 List.nil)) -/
 #guard_msgs in
 #opsem_eval let rec f : Nat → Nat | 0 => 10 | n + 1 => f n + 1; [f 4, f 1]
+/-- info: timeout -/
+#guard_msgs in
+#opsem_eval (3, spin 0).1
+/-- info: timeout -/
+#guard_msgs in
+#opsem_eval withPtrEq 5 5 (fun _ => spin 0 == spin 0) (by simp)
+@[noinline] def getFn (p : (Nat → Nat) × Nat) : Nat → Nat := p.1
+partial def spinFn (n : Nat) : (Nat → Nat) × Nat := spinFn (n + 1)
+@[noinline] def ignoreImplicit (b : Bool) (f : {_ : Nat} → Nat) : Nat := if b then @f 0 else 42
+/-- info: 42 -/
+#guard_msgs in
+#opsem_eval ignoreImplicit false fun {n} => getFn (spinFn 0) n
 /-- info: timeout -/
 #guard_msgs in
 #opsem_eval let _ := spin 0; fun x : Nat => x

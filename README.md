@@ -63,12 +63,18 @@ A program is stuck when it reaches a function without a model. These are:
 - recursors of recursive types, which the compiler rejects as well
 - `unsafeCast` between types with different constructors
 
-In two known cases, a program is stuck or diverges although compiled code returns a value:
+Compiled code can return a value although the program is stuck or diverges in the semantics. The known
+reasons are:
 
-- A `casesOn` returns a function that is never called. Compiled code does not run the chosen
-  alternative, but the semantics does. An example is `u8` in `Programs.lean`.
-- A parameter of a constructor is stuck or diverges. The compiler removes the parameter after `toLCNF`,
-  but the semantics evaluates it.
+- The compiler deletes a computation whose result is not used, such as `spin 0` in `let _x := spin 0; 5`
+  or in `(3, spin 0).1`. The parameters of a constructor are always unused.
+- If a `casesOn` returns a function that is never called, compiled code does not run the chosen
+  alternative. An example is `u8` in `Programs.lean`.
+- `withPtrEq` compares pointers first.
+
+In one known case, compiled code diverges although the program has a value. The compiler replaces
+`fun {x} => f x` by `f`, so it evaluates `f` even if the function is never called. An example is
+`ignoreImplicit` in `Programs.lean`.
 
 ## Build
 

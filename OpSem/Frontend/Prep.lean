@@ -11,20 +11,35 @@ def box : Expr := .mvar ⟨.anonymous⟩
 def etaExpandN (e : Expr) (n : Nat) : MetaM Expr := do
   forallBoundedTelescope (← inferType e) n fun xs _ => mkLambdaFVars xs (mkAppN e xs)
 
+/-- `let x := m; k x` for each alternative `m`, which becomes a term with a lambda for each of its
+`n` arguments. -/
+def withAlts (ms : List (Expr × Nat)) (k : List Expr → MetaM Expr) : MetaM Expr := do
+  let (m, n) :: ms := ms | k []
+  let m ← forallBoundedTelescope (← inferType m) n fun xs _ => mkLambdaFVars xs (m.beta xs)
+  withLetDecl `alt (← inferType m) m fun x => do mkLetFVars #[x] (← withAlts ms fun xs => k (x :: xs))
+
+/-- A matcher with all its arguments, unfolded. -/
+def unfoldMatcher (c : Name) (info : MatcherInfo) (us : List Level) (as : Array Expr) : MetaM Expr := do
+  let i := info.getFirstAltPos
+  let ms := (as.extract i (i + info.numAlts)).zip info.altNumParams
+  let f := (← getConstInfo c).instantiateValueLevelParams! us
+  withAlts ms.toList fun xs => return f.beta (as.extract 0 i ++ xs.toArray ++ as.extract (i + info.numAlts))
+
 /-- A sparse `casesOn` with all its arguments as a `casesOn`: each constructor without its own
-alternative gets the default alternative. -/
+alternative calls the default alternative. -/
 def fullCasesOn (info : SparseCasesOnInfo) (us : List Level) (as : Array Expr) : MetaM Expr := do
   let alts := as.extract (info.majorPos + 1) info.arity
-  let other ← mkAppM' alts.back! #[mkApp (.const ``lcProof []) (← whnf (← inferType alts.back!)).bindingDomain!]
-  let mut e := mkAppN (.const (mkCasesOnName info.indName) us) (as.extract 0 (info.majorPos + 1))
-  for k in (← getConstInfoInduct info.indName).ctors do
-    let minor ← match info.insterestingCtors.idxOf? k with
-      | some i => pure alts[i]!
-      | none =>
-        let .forallE _ t _ _ ← whnf (← inferType e) | throwError "{k}"
-        forallBoundedTelescope t (← getConstInfoCtor k).numFields fun xs _ => mkLambdaFVars xs other
-    e := .app e minor
-  return mkAppN e (as.extract info.arity as.size)
+  withAlts [(alts.back!, 1)] fun ds => do
+    let other ← mkAppM' ds.head! #[mkApp (.const ``lcProof []) (← whnf (← inferType alts.back!)).bindingDomain!]
+    let mut e := mkAppN (.const (mkCasesOnName info.indName) us) (as.extract 0 (info.majorPos + 1))
+    for k in (← getConstInfoInduct info.indName).ctors do
+      let minor ← match info.insterestingCtors.idxOf? k with
+        | some i => pure alts[i]!
+        | none =>
+          let .forallE _ t _ _ ← whnf (← inferType e) | throwError "{k}"
+          forallBoundedTelescope t (← getConstInfoCtor k).numFields fun xs _ => mkLambdaFVars xs other
+      e := .app e minor
+    return mkAppN e (as.extract info.arity as.size)
 
 /-- The rewrites that `toLCNF` applies to an application of the constant `c`: matchers and other
 derived eliminators unfold, `@[csimp]` lemmas replace, `@[macro_inline]` definitions unfold. -/
@@ -32,7 +47,10 @@ def rewriteHead? (c : Name) (us : List Level) (as : Array Expr) : MetaM (Option 
   let env ← getEnv
   let unfold := return some ((← getConstInfo c).instantiateValueLevelParams! us |>.beta as)
   if let some c' := Compiler.isUnsafeRecName? c then return some (mkAppN (.const c' us) as)
-  if isMatcherCore env c || isMatcherLikeCore env c then return ← unfold
+  if let some info ← getMatcherInfo? c then
+    if as.size < info.arity then return some (← etaExpandN (mkAppN (.const c us) as) (info.arity - as.size))
+    return some (← unfoldMatcher c info us as)
+  if isMatcherLikeCore env c then return ← unfold
   if let some info ← getSparseCasesOnInfo c then
     if as.size < info.arity then return some (← etaExpandN (mkAppN (.const c us) as) (info.arity - as.size))
     return some (← fullCasesOn info us as)
