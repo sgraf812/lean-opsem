@@ -9,7 +9,7 @@ public section
 namespace OpSem
 open Relation
 
-variable {S : Type u} {V : Type v} {K : Type w} {r : S → S → Prop} {final : S → Bool} {ret : V → K → S}
+variable {S : Type u} {V α : Type v} {K : Type w} {r : S → S → Prop} {final : S → Bool} {ret : V → K → S}
   {n : Nat} {κ κ' : K} {s t : S} {x : Run V}
 
 /-- `Runs r final ret n κ s x`: `x` is the outcome of `s` with the bound `n`, where `ret v κ` is the
@@ -53,9 +53,20 @@ theorem bind {f : V → Run V} (h : Runs r final ret n κ' s x)
   | .timeout, h => rw [Run.timeout_bind]; exact h
 grind_pattern bind => Runs r final ret n κ' s x, Runs r final ret n κ s (x >>= f)
 
-theorem or_normal_or_step : Runs r final ret n κ s x ∨ Normal r s ∨ ∃ t, r s t :=
-  .inr (Classical.em (Reducible r s)).symm
-grind_pattern or_normal_or_step => Runs r final ret n κ s x
+/-- A lookup that fails makes the state stuck. -/
+theorem lift_bind {o : Option α} {f : α → Run V} (hs : final s = false) (h : o = none → Normal r s)
+    (h' : ∀ a, o = some a → Runs r final ret n κ s (f a)) : Runs r final ret n κ s (monadLift o >>= f) := by
+  cases o with
+  | some a => exact h' a rfl
+  | none => exact stuck (h rfl) hs
+grind_pattern lift_bind => Runs r final ret n κ s (monadLift o >>= f)
+
+theorem lift {o : Option V} (hs : final s = false) (h : o = none → Normal r s)
+    (h' : ∀ v, o = some v → Runs r final ret n κ s (.ok v)) : Runs r final ret n κ s (monadLift o) := by
+  cases o with
+  | some a => exact h' a rfl
+  | none => exact stuck (h rfl) hs
+grind_pattern lift => Runs r final ret n κ s (monadLift o)
 
 variable (det : Deterministic r) (hf : ∀ {s}, final s → Normal r s) (hk : ∀ v, final (ret v κ))
 include det hf hk

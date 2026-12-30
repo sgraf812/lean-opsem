@@ -61,7 +61,7 @@ def Val.field? (S : Name) (i : Nat) : Val → Option Val
 
 /-- The value of the constant `c` applied to `args`, where `d` declares `c` as a constructor or a
 primitive. With too few arguments, it is a partial application. -/
-def Decl.apply? (d : Decl) (c : Name) (args : List Val) : Option Val :=
+def Decl.mkConstApp? (d : Decl) (c : Name) (args : List Val) : Option Val :=
   match d with
   | .defn _ => none
   | .ctor np nf => if args.length < np + nf then some (.pap c args)
@@ -69,7 +69,7 @@ def Decl.apply? (d : Decl) (c : Name) (args : List Val) : Option Val :=
   | .prim n run => if args.length < n then some (.pap c args)
     else if args.length = n then run args else none
 
-@[simp, grind =] theorem Decl.apply?_defn : (Decl.defn b).apply? c args = none := rfl
+@[simp, grind =] theorem Decl.mkConstApp?_defn : (Decl.defn b).mkConstApp? c args = none := rfl
 
 /-- An alternative of an eliminator. `body` is below `numFields` lambdas. -/
 structure Alt where

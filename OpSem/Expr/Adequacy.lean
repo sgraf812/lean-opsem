@@ -28,17 +28,8 @@ structure Adequate (Δ : Decls) (n : Nat) : Prop where
 grind_pattern Adequate.eval => Adequate Δ n, State.eval e ρ κ, Expr.eval Δ e ρ n
 grind_pattern Adequate.apply => Adequate Δ n, State.ret a (.fn f :: κ), Expr.apply Δ f a n
 
-theorem adequate : ∀ n, Adequate Δ n
-  | 0 => ⟨fun _ _ _ => .zero, fun _ _ _ => .zero⟩
-  | n + 1 => by
-    have ih := adequate n
-    constructor
-    · intro e ρ κ
-      rw [eval.eq_def]
-      cases e <;> grind (gen := 20)
-    · intro f a κ
-      rw [apply.eq_def]
-      grind (gen := 20)
+theorem adequate (n : Nat) : Adequate Δ n := by
+  induction n <;> constructor <;> intro e <;> cases e <;> grind
 
 theorem steps_iff : Steps (Step Δ) (.eval e ρ []) (.ret v []) ↔ ∃ n, eval Δ e ρ n = .ok v :=
   Runs.ok_iff Step.deterministic State.normal_of_isFinal (fun _ => rfl)

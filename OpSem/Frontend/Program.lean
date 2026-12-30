@@ -61,7 +61,7 @@ def sourceBody (c : Name) : MetaM (Option Expr) := do
 def lcnfBody (c : Name) : MetaM (Option LCNF.Pure.Fn) := do
   let d ← CompilerM.run (toDecl c)
   let .code b := d.value | return none
-  return some (LCNF.Pure.paramIds d.params, b)
+  return some ⟨LCNF.Pure.paramIds d.params, b⟩
 
 partial def codeConsts (s : NameSet) : Code .pure → NameSet
   | .let d k => codeConsts (match d.value with | .const c .. => s.insert c | _ => s) k
@@ -105,9 +105,9 @@ def LCNF.Pure.lang : Lang Val Decl Fn where
   defn := .defn
   ctor := .ctor
   prim := .prim
-  alias c := ([], .let ⟨⟨`r⟩, `r, .sort 0, .const c [] #[]⟩ (.return ⟨`r⟩))
-  quotLift := ([], .unreach (.sort 0))
-  uses | .defn f => (codeConsts {} f.2).toList | _ => []
+  alias c := ⟨[], .let ⟨⟨`r⟩, `r, .sort 0, .const c [] #[]⟩ (.return ⟨`r⟩)⟩
+  quotLift := ⟨[], .unreach (.sort 0)⟩
+  uses | .defn f => (codeConsts {} f.body).toList | _ => []
 
 /-- Evaluates the constant `c` in both languages. -/
 def runBoth (c : Name) (fuel : Nat := 10000) : MetaM (Run Expr.Val × Run LCNF.Pure.Val) := do

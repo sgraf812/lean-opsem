@@ -15,59 +15,53 @@ variable (Γ : Decls)
 
 mutual
 /-- The outcome of `c` in the environment `σ` with the fuel in the last argument. -/
-def eval (c : Code .pure) (σ : Env) : Nat → Run Val
+@[grind] def eval (c : Code .pure) (σ : Env) : Nat → Run Val
   | 0 => .timeout
   | n + 1 =>
     match c with
     | .let d k => do eval k (Env.set σ d.fvarId (← evalLet d.value σ n)) n
-    | .fun (.mk f _ ps _ b) k | .jp (.mk f _ ps _ b) k => eval k (Env.set σ f (.clo σ (paramIds ps, b))) n
+    | .fun d k | .jp d k => eval k (Env.set σ d.fvarId (.clo σ ⟨paramIds d.params, d.value⟩)) n
     | .jmp j as => do
       match ← σ j, ← Env.args σ as with
-      | .clo σ' (ps, b), vs => if vs.length = ps.length then eval b (Env.setN σ' ps vs) n else .stuck
+      | .clo σ' f, vs => if vs.length = f.params.length then eval f.body (Env.setN σ' f.params vs) n else .stuck
       | _, _ => .stuck
-    | .cases (.mk T _ x alts) => do
-      let ((ps, b), vs) ← selectAlt (Γ.ctors T) alts.toList (← σ x)
-      eval b (Env.setN σ ps vs) n
+    | .cases c => do
+      let (f, vs) ← selectAlt (Γ.ctors c.typeName) c.alts.toList (← σ c.discr)
+      eval f.body (Env.setN σ f.params vs) n
     | .return x => σ x
     | .unreach _ => .stuck
 
-def evalLet (e : LetValue .pure) (σ : Env) : Nat → Run Val
+@[grind] def evalLet (e : LetValue .pure) (σ : Env) : Nat → Run Val
   | 0 => .timeout
   | n + 1 =>
     match e with
     | .erased => return .erased
     | .lit l => return .lit l
     | .proj S i x => do (← σ x).field? S i
-    | .fvar f as => do applyN (← σ f) (← Env.args σ as) n
+    | .fvar f as => do (← Env.args σ as).foldlM (fun f a => apply f a n) (← σ f)
     | .const c _ as => do
       let vs ← Env.args σ as
-      applyN (← const c n) vs n
+      vs.foldlM (fun f a => apply f a n) (← const c n)
 
-def const (c : Name) : Nat → Run Val
+@[grind] def const (c : Name) : Nat → Run Val
   | 0 => .timeout
   | n + 1 => do
     match ← Γ.decls c with
-    | .defn ([], b) => eval b (fun _ => none) n
-    | .defn f => return .clo (fun _ => none) f
-    | d => d.apply? c []
+    | .defn f => if f.params = [] then eval f.body (fun _ => none) n else return .clo (fun _ => none) f
+    | d => d.mkConstApp? c []
 
 /-- Application to one argument. A function runs when it receives its last parameter. -/
-def apply (f a : Val) : Nat → Run Val
+@[grind] def apply (f a : Val) : Nat → Run Val
   | 0 => .timeout
   | n + 1 =>
     match f with
     | .erased => return .erased
-    | .clo σ ([p], b) => eval b (Env.set σ p a) n
-    | .clo σ (p :: ps, b) => return .clo (Env.set σ p a) (ps, b)
-    | .pap c as => do (← Γ.decls c).apply? c (as ++ [a])
+    | .clo σ f => match f.params with
+      | [] => .stuck
+      | [p] => eval f.body (Env.set σ p a) n
+      | p :: ps => return .clo (Env.set σ p a) ⟨ps, f.body⟩
+    | .pap c as => do (← Γ.decls c).mkConstApp? c (as ++ [a])
     | _ => .stuck
-
-def applyN (f : Val) (as : List Val) : Nat → Run Val
-  | 0 => .timeout
-  | n + 1 =>
-    match as with
-    | [] => return f
-    | a :: as => do applyN (← apply f a n) as n
 end
 
 end LCNF.Pure

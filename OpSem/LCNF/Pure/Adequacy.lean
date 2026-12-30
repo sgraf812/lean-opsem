@@ -26,34 +26,19 @@ structure Adequate (Γ : Decls) (n : Nat) : Prop where
   evalLet : ∀ e σ κ, Runs (Step Γ) State.isFinal .ret n κ (.evalLet e σ κ) (evalLet Γ e σ n)
   const : ∀ c κ, Runs (Step Γ) State.isFinal .ret n κ (.const c κ) (const Γ c n)
   apply : ∀ f a κ, Runs (Step Γ) State.isFinal .ret n κ (.ret a (.fn f :: κ)) (apply Γ f a n)
-  applyN : ∀ f as κ, Runs (Step Γ) State.isFinal .ret n κ (.ret f (as.map .arg ++ κ)) (applyN Γ f as n)
 
 grind_pattern Adequate.eval => Adequate Γ n, State.eval c σ κ, Pure.eval Γ c σ n
 grind_pattern Adequate.evalLet => Adequate Γ n, State.evalLet e σ κ, Pure.evalLet Γ e σ n
 grind_pattern Adequate.const => Adequate Γ n, State.const c κ, Pure.const Γ c n
 grind_pattern Adequate.apply => Adequate Γ n, State.ret a (.fn f :: κ), Pure.apply Γ f a n
-grind_pattern Adequate.applyN => Adequate Γ n, State.ret f (as.map .arg ++ κ), Pure.applyN Γ f as n
 
-theorem adequate : ∀ n, Adequate Γ n
-  | 0 => ⟨fun _ _ _ => .zero, fun _ _ _ => .zero, fun _ _ => .zero, fun _ _ _ => .zero, fun _ _ _ => .zero⟩
-  | n + 1 => by
-    have ih := adequate n
-    constructor
-    · intro c σ κ
-      rw [eval.eq_def]
-      cases c <;> grind (gen := 20)
-    · intro e σ κ
-      rw [evalLet.eq_def]
-      cases e <;> grind (gen := 20)
-    · intro c κ
-      rw [const.eq_def]
-      grind (gen := 20)
-    · intro f a κ
-      rw [apply.eq_def]
-      grind (gen := 20)
-    · intro f as κ
-      rw [applyN.eq_def]
-      cases as <;> grind (gen := 20)
+theorem Adequate.foldlM (h : Adequate Γ n) (f : Val) (as : List Val) (κ : List Frame) :
+    Runs (Step Γ) State.isFinal .ret n κ (.ret f (as.map .arg ++ κ)) (as.foldlM (fun f a => Pure.apply Γ f a n) f) := by
+  induction as generalizing f <;> grind
+grind_pattern Adequate.foldlM => Adequate Γ n, State.ret f (as.map .arg ++ κ), as.foldlM (fun f a => Pure.apply Γ f a n) f
+
+theorem adequate (n : Nat) : Adequate Γ n := by
+  induction n <;> constructor <;> intro e <;> cases e <;> grind
 
 theorem steps_iff : Steps (Step Γ) (.init c) (.ret v []) ↔ ∃ n, const Γ c n = .ok v :=
   Runs.ok_iff Step.deterministic State.normal_of_isFinal (fun _ => rfl)

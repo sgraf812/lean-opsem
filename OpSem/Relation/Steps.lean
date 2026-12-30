@@ -45,6 +45,14 @@ theorem RelatesInSteps.succ' (h : RelatesInSteps r a b (n + 1)) : ∃ c, r a c �
     obtain ⟨c, hc, h⟩ := ih h₁
     exact ⟨c, hc, .tail _ _ _ _ h h₂⟩
 
+/-- Proves that an element is normal, or that it is normal iff a condition holds, by the inversion of
+the inductive relation `r`. -/
+macro "normal_by_cases " r:ident : tactic => `(tactic| (
+  try simp only [Option.eq_none_iff_forall_ne_some]
+  first
+  | (rintro ⟨_, h⟩; grind [cases $r])
+  | (constructor <;> intro h; grind; rintro ⟨_, h⟩; grind [cases $r])))
+
 /-- Some number of steps of `r` leads from `a` to `b`. -/
 @[expose] def Steps (r : α → α → Prop) (a b : α) : Prop := ∃ n, RelatesInSteps r a b n
 

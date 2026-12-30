@@ -13,11 +13,13 @@ namespace LCNF.Pure
 deriving instance DecidableEq for FVarId
 
 /-- The parameters and the code of a function. -/
-abbrev Fn := List FVarId × Code .pure
+structure Fn where
+  params : List FVarId
+  body : Code .pure
 
 /-- `data k vs` is the constructor `k` with the fields `vs`. `pap c vs` is a constant with too few
-arguments. `clo σ (ps, c)` is the function with the parameters `ps` and the code `c` in the
-environment `σ`. -/
+arguments. `clo σ f` is the value of the function `f` in the environment `σ`, which does not bind
+the parameters of `f`. -/
 inductive Val where
   | erased
   | lit (l : LitValue)
@@ -55,7 +57,7 @@ def Val.field? (S : Name) (i : Nat) : Val → Option Val
 
 /-- The value of the constant `c` applied to `args`, where `d` declares `c` as a constructor or a
 primitive. With too few arguments, it is a partial application. -/
-def Decl.apply? (d : Decl) (c : Name) (args : List Val) : Option Val :=
+def Decl.mkConstApp? (d : Decl) (c : Name) (args : List Val) : Option Val :=
   match d with
   | .defn _ => none
   | .ctor np nf => if args.length < np + nf then some (.pap c args)
@@ -63,7 +65,7 @@ def Decl.apply? (d : Decl) (c : Name) (args : List Val) : Option Val :=
   | .prim n run => if args.length < n then some (.pap c args)
     else if args.length = n then run args else none
 
-@[simp, grind =] theorem Decl.apply?_defn : (Decl.defn f).apply? c args = none := rfl
+@[simp, grind =] theorem Decl.mkConstApp?_defn : (Decl.defn f).mkConstApp? c args = none := rfl
 
 /-- `ctors T` lists the constructors of the type `T` with their numbers of fields. -/
 structure Decls where
@@ -87,8 +89,8 @@ def paramIds (ps : Array (Param .pure)) : List FVarId := ps.toList.map (·.fvarI
 /-- The alternative for the constructor `k`: its parameters and its code. -/
 def findAlt (k : Name) : List (Alt .pure) → Option Fn
   | [] => none
-  | .alt k' ps c _ :: as => if k = k' then some (paramIds ps, c) else findAlt k as
-  | .default c :: _ => some ([], c)
+  | .alt k' ps c _ :: as => if k = k' then some ⟨paramIds ps, c⟩ else findAlt k as
+  | .default c :: _ => some ⟨[], c⟩
 
 /-- The alternative for `v`, and the values of its fields. An erased value has the only constructor
 of its type, which has the constructors `ctors`. -/
