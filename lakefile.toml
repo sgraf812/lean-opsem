@@ -1,0 +1,5 @@
+name = "opsem"
+defaultTargets = ["OpSem"]
+
+[[lean_lib]]
+name = "OpSem"
