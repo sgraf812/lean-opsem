@@ -69,7 +69,7 @@ grind_pattern Step.pap => Normal (Step Δ) (State.ret a (.fn (.pap c as) :: κ))
 grind_pattern Step.letE => Normal (Step Δ) (State.eval (.letE x t e b nd) ρ κ)
 grind_pattern Step.zeta => Normal (Step Δ) (State.ret v (.letE b ρ :: κ))
 grind_pattern Step.projE => Normal (Step Δ) (State.eval (.proj S i e) ρ κ)
-grind_pattern Step.proj => Normal (Step Δ) (State.ret v (.proj i :: κ)), some w
+grind_pattern Step.proj => Normal (Step Δ) (State.ret v (.proj S i :: κ)), some w
 grind_pattern Step.elim => Normal (Step Δ) (State.eval e ρ κ), Δ.elimApp? e, some (major, alts)
 grind_pattern Step.iota => Normal (Step Δ) (State.ret v (.elim alts ρ :: κ)), some (b, vs)
 

@@ -30,7 +30,7 @@ def eval (e : Expr) (ρ : Env Val) : Nat → Run Val
       | .sort _ | .forallE .. | .mvar _ => return .erased
       | .mdata _ e => eval e ρ n
       | .letE _ _ e b _ => do eval b (ρ.push (← eval e ρ n)) n
-      | .proj _ i s => do (← eval s ρ n).field? i
+      | .proj S i s => do (← eval s ρ n).field? S i
       | .const c _ => do
         match ← Δ.decl c with
         | .defn b => eval b {} n

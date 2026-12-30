@@ -37,7 +37,7 @@ def evalLet (e : LetValue .pure) (σ : Env) : Nat → Run Val
     match e with
     | .erased => return .erased
     | .lit l => return .lit l
-    | .proj _ i x => do (← σ x).field? i
+    | .proj S i x => do (← σ x).field? S i
     | .fvar f as => do applyN (← σ f) (← Env.args σ as) n
     | .const c _ as => do
       let vs ← Env.args σ as

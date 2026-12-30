@@ -55,7 +55,7 @@ rewritten, and each eliminator has all its arguments and a lambda for each field
 partial def prep (e : Expr) : MetaM Expr := do
   if e matches .sort _ | .forallE .. then return .mvar ⟨.anonymous⟩
   let t ← inferType e
-  if (← isProp t) || (← isTypeFormerType t) then return .mvar ⟨.anonymous⟩
+  if ← isProp t <||> isTypeFormerType t then return .mvar ⟨.anonymous⟩
   if let .const c us := e.getAppFn then
     let as := e.getAppArgs
     if let some e ← rewriteHead? c us as then return ← prep e

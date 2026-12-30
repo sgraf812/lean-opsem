@@ -17,7 +17,7 @@ inductive Frame where
   | arg (a : Expr) (ρ : Env Val)
   | fn (f : Val)
   | letE (body : Expr) (ρ : Env Val)
-  | proj (i : Nat)
+  | proj (S : Name) (i : Nat)
   | elim (alts : List Alt) (ρ : Env Val)
 
 /-- The states of a CEK machine. -/
@@ -46,8 +46,8 @@ inductive Step : State → State → Prop
       Step (.ret a (.fn (.pap c as) :: κ)) (.ret v κ)
   | letE : Step (.eval (.letE x t e b nd) ρ κ) (.eval e ρ (.letE b ρ :: κ))
   | zeta : Step (.ret v (.letE b ρ :: κ)) (.eval b (ρ.push v) κ)
-  | projE : Step (.eval (.proj S i e) ρ κ) (.eval e ρ (.proj i :: κ))
-  | proj : v.field? i = some w → Step (.ret v (.proj i :: κ)) (.ret w κ)
+  | projE : Step (.eval (.proj S i e) ρ κ) (.eval e ρ (.proj S i :: κ))
+  | proj : v.field? S i = some w → Step (.ret v (.proj S i :: κ)) (.ret w κ)
   | elim : Δ.elimApp? e = some (major, alts) → Step (.eval e ρ κ) (.eval major ρ (.elim alts ρ :: κ))
   | iota : selectAlt alts v = some (b, vs) → Step (.ret v (.elim alts ρ :: κ)) (.eval b (ρ.pushN vs) κ)
 

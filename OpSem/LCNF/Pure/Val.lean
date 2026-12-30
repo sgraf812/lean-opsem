@@ -45,9 +45,13 @@ def Val.toCtor? : Val → Option (Name × List Val)
       [bs.data.toList.foldr (fun b v => .data ``List.cons [.ofByte b, v]) (.data ``List.nil [])]])
   | _ => none
 
-def Val.field? (i : Nat) : Val → Option Val
+/-- Field `i` of `v` as a value of the structure `S`. The name of a constructor starts with the name
+of its type. -/
+def Val.field? (S : Name) (i : Nat) : Val → Option Val
   | .erased => some .erased
-  | v => do (← v.toCtor?).2[i]?
+  | v => do
+    let (k, vs) ← v.toCtor?
+    if k.getPrefix = S then vs[i]? else none
 
 /-- The constructor or primitive `c`, applied to `args`. -/
 def construct (d : Decl) (c : Name) (args : List Val) : Option Val :=

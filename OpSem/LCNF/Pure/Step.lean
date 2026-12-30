@@ -37,7 +37,7 @@ inductive Step : State → State → Prop
   | return : σ x = some v → Step (.eval (.return x) σ κ) (.ret v κ)
   | erased : Step (.evalLet .erased σ κ) (.ret .erased κ)
   | lit : Step (.evalLet (.lit l) σ κ) (.ret (.lit l) κ)
-  | proj : σ x = some v → v.field? i = some w → Step (.evalLet (.proj S i x) σ κ) (.ret w κ)
+  | proj : σ x = some v → v.field? S i = some w → Step (.evalLet (.proj S i x) σ κ) (.ret w κ)
   | app : σ f = some v → Env.args σ as = some vs → Step (.evalLet (.fvar f as) σ κ) (.ret v (vs.map .arg ++ κ))
   | constApp : Env.args σ as = some vs → Step (.evalLet (.const c us as) σ κ) (.const c (vs.map .arg ++ κ))
   | delta : Γ.decl c = some (.defn ([], b)) → Step (.const c κ) (.eval b (fun _ => none) κ)

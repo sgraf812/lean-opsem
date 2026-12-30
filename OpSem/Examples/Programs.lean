@@ -224,6 +224,25 @@ def minorProof : Nat := (Nat.casesOn (motive := fun _ => {n : Nat // n = n}) 2 �
 #guard_msgs in
 #opsem_eval minorProof
 
+unsafe def castLit : Nat := (unsafeCast 5 : {n : Nat // n = n}).1
+/-- info: stuck -/
+#guard_msgs in
+#opsem_eval castLit
+unsafe def castPair : Nat := (unsafeCast (1, 2) : {n : Nat // n = n}).1
+/-- info: stuck -/
+#guard_msgs in
+#opsem_eval castPair
+def head := [4, 5, 6].head!
+/-- info: 4 -/
+#guard_msgs in
+#opsem_eval head
+def table : Array Nat := (List.range 300).toArray
+def look (n : Nat) : Nat := if h : n < table.size then table[n] else 0
+def look3 := look 3
+/-- info: stuck -/
+#guard_msgs in
+#opsem_eval look3
+
 /-- `let x₁ := ◾; cases x₁ | _ => x₂`, where `x₁ : T` -/
 def erasedDefault (T : Name) (ks : List (Name × Nat)) : Run LCNF.Pure.Val :=
   LCNF.Pure.eval ⟨fun _ => none, fun _ => ks⟩ (.let (l 1 .erased) (.cases (.mk T (.sort 0) (v 1)

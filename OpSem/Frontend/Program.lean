@@ -11,7 +11,7 @@ structure Lang (V D B : Type) where
   nat : Nat → V
   nat? : V → Option Nat
   data : Name → List V → V
-  field : Nat → V → Option V
+  field : Name → Nat → V → Option V
   defn : B → D
   ctor : Nat → Nat → D
   prim : Nat → (List V → Option V) → D
@@ -30,9 +30,9 @@ def prims (L : Lang V D B) : List (Name × D) :=
    (``Nat.beq, op fun a b => bool (a == b)), (``Nat.ble, op fun a b => bool (a.ble b)),
    (``Nat.decEq, dec (· == ·)), (``Nat.decLt, dec Nat.blt), (``Nat.decLe, dec Nat.ble),
    (``Quot.mk, L.ctor 2 1), (``lcUnreachable, L.prim 0 fun _ => none),
-   (``ByteArray.data, L.prim 1 fun | [v] => L.field 0 v | _ => none),
-   (``String.toByteArray, L.prim 1 fun | [v] => L.field 0 v | _ => none),
-   (``Quot.lcInv, L.prim 3 fun | [_, _, q] => L.field 0 q | _ => none)]
+   (``ByteArray.data, L.prim 1 fun | [v] => L.field ``ByteArray 0 v | _ => none),
+   (``String.toByteArray, L.prim 1 fun | [v] => L.field ``String 0 v | _ => none),
+   (``Quot.lcInv, L.prim 3 fun | [_, _, q] => L.field ``Quot 0 q | _ => none)]
 
 /-- `fun α r β f h q => f (Quot.lcInv q)`. -/
 def quotLift : Expr :=
