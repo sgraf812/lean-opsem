@@ -53,8 +53,9 @@ def Val.field? (S : Name) (i : Nat) : Val → Option Val
     let (k, vs) ← v.toCtor?
     if k.getPrefix = S then vs[i]? else none
 
-/-- The constructor or primitive `c`, applied to `args`. -/
-def construct (d : Decl) (c : Name) (args : List Val) : Option Val :=
+/-- The value of the constant `c` applied to `args`, where `d` declares `c` as a constructor or a
+primitive. With too few arguments, it is a partial application. -/
+def Decl.apply? (d : Decl) (c : Name) (args : List Val) : Option Val :=
   match d with
   | .defn _ => none
   | .ctor np nf => if args.length < np + nf then some (.pap c args)
@@ -64,7 +65,7 @@ def construct (d : Decl) (c : Name) (args : List Val) : Option Val :=
 
 /-- `ctors T` lists the constructors of the type `T` with their numbers of fields. -/
 structure Decls where
-  decl : Name → Option Decl
+  decls : Name → Option Decl
   ctors : Name → List (Name × Nat)
 
 def Env.set (σ : Env) (x : FVarId) (v : Val) : Env := fun y => if y = x then some v else σ y

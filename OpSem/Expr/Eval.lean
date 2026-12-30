@@ -32,9 +32,9 @@ def eval (e : Expr) (ρ : Env Val) : Nat → Run Val
       | .letE _ _ e b _ => do eval b (ρ.push (← eval e ρ n)) n
       | .proj S i s => do (← eval s ρ n).field? S i
       | .const c _ => do
-        match ← Δ.decl c with
+        match ← Δ.decls c with
         | .defn b => eval b {} n
-        | d => construct d c []
+        | d => d.apply? c []
       | .app f a => do apply (← eval f ρ n) (← eval a ρ n) n
 
 def apply (f a : Val) : Nat → Run Val
@@ -43,7 +43,7 @@ def apply (f a : Val) : Nat → Run Val
     match f with
     | .erased => return .erased
     | .clo ρ b => eval b (ρ.push a) n
-    | .pap c as => do construct (← Δ.decl c) c (as ++ [a])
+    | .pap c as => do (← Δ.decls c).apply? c (as ++ [a])
     | _ => .stuck
 end
 

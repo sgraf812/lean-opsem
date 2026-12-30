@@ -38,7 +38,7 @@ grind_pattern Step.app => Normal (Step Γ) (State.evalLet (.fvar f as) σ κ), s
 grind_pattern Step.constApp => Normal (Step Γ) (State.evalLet (.const c us as) σ κ), some vs
 grind_pattern Step.delta => Normal (Step Γ) (State.const c κ), some (Decl.defn ([], b))
 grind_pattern Step.lam => Normal (Step Γ) (State.const c κ), some (Decl.defn (ps, b))
-grind_pattern Step.const => Normal (Step Γ) (State.const c κ), some d, some v
+grind_pattern Step.ctorOrPrim => Normal (Step Γ) (State.const c κ), some d, some v
 grind_pattern Step.arg => Normal (Step Γ) (State.ret f (.arg v :: κ))
 grind_pattern Step.appErased => Normal (Step Γ) (State.ret a (.fn .erased :: κ))
 grind_pattern Step.beta => Normal (Step Γ) (State.ret a (.fn (.clo σ ([p], b)) :: κ))
@@ -47,11 +47,11 @@ grind_pattern Step.pap => Normal (Step Γ) (State.ret a (.fn (.pap c as) :: κ))
 
 theorem Step.deterministic : Deterministic (Step Γ) := by
   intro s t u h h'
-  grind [construct]
+  grind [Decl.apply?]
 
 theorem State.normal_of_isFinal {s : State} (h : s.isFinal) : Normal (Step Γ) s := by
   rintro ⟨t, h'⟩
-  grind [cases State, cases List]
+  grind
 
 /-- The interpreter with fuel `n` computes the outcomes of the machine. -/
 structure Adequate (Γ : Decls) (n : Nat) : Prop where

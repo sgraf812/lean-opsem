@@ -38,7 +38,7 @@ local macro "no_elim" : tactic => `(tactic| exact Decls.elimApp?_eq_none (by int
     rw [Array.length_toList]
     rfl
   simp only [Decls.elimApp?, Lean.Expr.getAppFn, this]
-  cases Δ.elim c <;> simp
+  cases Δ.elims c <;> simp
 
 attribute [grind cases] Step
 
@@ -60,12 +60,12 @@ grind_pattern Step.forallE => Normal (Step Δ) (State.eval (.forallE x t b bi) �
 grind_pattern Step.mvar => Normal (Step Δ) (State.eval (.mvar m) ρ κ)
 grind_pattern Step.mdata => Normal (Step Δ) (State.eval (.mdata m e) ρ κ)
 grind_pattern Step.delta => Normal (Step Δ) (State.eval (.const c us) ρ κ), some (Decl.defn b)
-grind_pattern Step.const => Normal (Step Δ) (State.eval (.const c us) ρ κ), some d, construct d c [], some v
+grind_pattern Step.ctorOrPrim => Normal (Step Δ) (State.eval (.const c us) ρ κ), some d, d.apply? c [], some v
 grind_pattern Step.app => Normal (Step Δ) (State.eval (.app f a) ρ κ)
 grind_pattern Step.arg => Normal (Step Δ) (State.ret f (.arg a ρ :: κ))
 grind_pattern Step.beta => Normal (Step Δ) (State.ret a (.fn (.clo ρ b) :: κ))
 grind_pattern Step.erased => Normal (Step Δ) (State.ret a (.fn .erased :: κ))
-grind_pattern Step.pap => Normal (Step Δ) (State.ret a (.fn (.pap c as) :: κ)), some d, construct d c (as ++ [a]), some v
+grind_pattern Step.pap => Normal (Step Δ) (State.ret a (.fn (.pap c as) :: κ)), some d, d.apply? c (as ++ [a]), some v
 grind_pattern Step.letE => Normal (Step Δ) (State.eval (.letE x t e b nd) ρ κ)
 grind_pattern Step.zeta => Normal (Step Δ) (State.ret v (.letE b ρ :: κ))
 grind_pattern Step.projE => Normal (Step Δ) (State.eval (.proj S i e) ρ κ)
@@ -75,11 +75,11 @@ grind_pattern Step.iota => Normal (Step Δ) (State.ret v (.elim alts ρ :: κ)),
 
 theorem Step.deterministic : Deterministic (Step Δ) := by
   intro s t u h h'
-  grind [construct]
+  grind [Decl.apply?]
 
 theorem State.normal_of_isFinal {s : State} (h : s.isFinal) : Normal (Step Δ) s := by
   rintro ⟨t, h'⟩
-  grind [cases State, cases List]
+  grind
 
 /-- The interpreter with fuel `n` computes the outcomes of the machine. -/
 structure Adequate (Δ : Decls) (n : Nat) : Prop where

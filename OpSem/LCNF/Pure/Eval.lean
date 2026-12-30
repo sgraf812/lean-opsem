@@ -46,10 +46,10 @@ def evalLet (e : LetValue .pure) (σ : Env) : Nat → Run Val
 def const (c : Name) : Nat → Run Val
   | 0 => .timeout
   | n + 1 => do
-    match ← Γ.decl c with
+    match ← Γ.decls c with
     | .defn ([], b) => eval b (fun _ => none) n
     | .defn f => return .clo (fun _ => none) f
-    | d => construct d c []
+    | d => d.apply? c []
 
 /-- Application to one argument. A function runs when it receives its last parameter. -/
 def apply (f a : Val) : Nat → Run Val
@@ -59,7 +59,7 @@ def apply (f a : Val) : Nat → Run Val
     | .erased => return .erased
     | .clo σ ([p], b) => eval b (Env.set σ p a) n
     | .clo σ (p :: ps, b) => return .clo (Env.set σ p a) (ps, b)
-    | .pap c as => do construct (← Γ.decl c) c (as ++ [a])
+    | .pap c as => do (← Γ.decls c).apply? c (as ++ [a])
     | _ => .stuck
 
 def applyN (f : Val) (as : List Val) : Nat → Run Val

@@ -34,15 +34,15 @@ inductive Step : State → State → Prop
   | forallE : Step (.eval (.forallE x t b bi) ρ κ) (.ret .erased κ)
   | mvar : Step (.eval (.mvar m) ρ κ) (.ret .erased κ)
   | mdata : Step (.eval (.mdata m e) ρ κ) (.eval e ρ κ)
-  | delta : Δ.decl c = some (.defn b) →
+  | delta : Δ.decls c = some (.defn b) →
       Step (.eval (.const c us) ρ κ) (.eval b {} κ)
-  | const : Δ.decl c = some d → construct d c [] = some v →
+  | ctorOrPrim : Δ.decls c = some d → d.apply? c [] = some v →
       Step (.eval (.const c us) ρ κ) (.ret v κ)
   | app : Δ.elimApp? (.app f a) = none → Step (.eval (.app f a) ρ κ) (.eval f ρ (.arg a ρ :: κ))
   | arg : Step (.ret f (.arg a ρ :: κ)) (.eval a ρ (.fn f :: κ))
   | beta : Step (.ret a (.fn (.clo ρ b) :: κ)) (.eval b (ρ.push a) κ)
   | erased : Step (.ret a (.fn .erased :: κ)) (.ret .erased κ)
-  | pap : Δ.decl c = some d → construct d c (as ++ [a]) = some v →
+  | pap : Δ.decls c = some d → d.apply? c (as ++ [a]) = some v →
       Step (.ret a (.fn (.pap c as) :: κ)) (.ret v κ)
   | letE : Step (.eval (.letE x t e b nd) ρ κ) (.eval e ρ (.letE b ρ :: κ))
   | zeta : Step (.ret v (.letE b ρ :: κ)) (.eval b (ρ.push v) κ)
@@ -51,13 +51,9 @@ inductive Step : State → State → Prop
   | elim : Δ.elimApp? e = some (major, alts) → Step (.eval e ρ κ) (.eval major ρ (.elim alts ρ :: κ))
   | iota : selectAlt alts v = some (b, vs) → Step (.ret v (.elim alts ρ :: κ)) (.eval b (ρ.pushN vs) κ)
 
-def State.isFinal : State → Bool
+@[grind] def State.isFinal : State → Bool
   | .ret _ [] => true
   | _ => false
-
-@[grind =] theorem State.isFinal_eval : (State.eval e ρ κ).isFinal = false := rfl
-@[grind =] theorem State.isFinal_nil : (State.ret v []).isFinal = true := rfl
-@[grind =] theorem State.isFinal_cons : (State.ret v (F :: κ)).isFinal = false := rfl
 
 def State.init (c : Name) : State := .eval (.const c []) {} []
 

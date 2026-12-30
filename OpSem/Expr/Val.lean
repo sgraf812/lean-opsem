@@ -21,7 +21,8 @@ def Env.push (ρ : Env V) (v : V) : Env V := { ρ with bvars := v :: ρ.bvars }
 def Env.pushN (ρ : Env V) (vs : List V) : Env V := { ρ with bvars := vs.reverse ++ ρ.bvars }
 
 /-- `data k vs` is the constructor `k` with the fields `vs`. `pap c vs` is a constant with too few
-arguments. `clo ρ b` is the function `fun x => b` in the environment `ρ`. -/
+arguments. `clo ρ b` is the value of `fun x => b` in the environment `ρ`: in the open term `b`, index
+`0` is the argument, and index `i + 1` is index `i` of `ρ`. -/
 inductive Val where
   | erased
   | lit (l : Literal)
@@ -57,8 +58,9 @@ def Val.field? (S : Name) (i : Nat) : Val → Option Val
     let (k, vs) ← v.toCtor?
     if k.getPrefix = S then vs[i]? else none
 
-/-- The constructor or primitive `c`, applied to `args`. -/
-def construct (d : Decl) (c : Name) (args : List Val) : Option Val :=
+/-- The value of the constant `c` applied to `args`, where `d` declares `c` as a constructor or a
+primitive. With too few arguments, it is a partial application. -/
+def Decl.apply? (d : Decl) (c : Name) (args : List Val) : Option Val :=
   match d with
   | .defn _ => none
   | .ctor np nf => if args.length < np + nf then some (.pap c args)
@@ -77,7 +79,7 @@ only constructor of its type. -/
 def selectAlt (alts : List Alt) : Val → Option (Expr × List Val)
   | .erased => match alts with
     | [a] => some (a.body, List.replicate a.numFields .erased)
-    | _ => none
+    | _ => none -- no large sum elimination for erased values
   | v => do
     let (k, vs) ← v.toCtor?
     let a ← alts.find? (·.ctor = k)
@@ -92,8 +94,8 @@ structure Elim where
   ctors : List (Name × Nat)
 
 structure Decls where
-  decl : Name → Option Decl
-  elim : Name → Option Elim
+  decls : Name → Option Decl
+  elims : Name → Option Elim
 
 /-- The body of `n` nested lambdas. -/
 def lamBody? : Nat → Expr → Option Expr
@@ -104,7 +106,7 @@ def lamBody? : Nat → Expr → Option Expr
 /-- `e` as an eliminator with all its arguments: the discriminant and the alternatives. -/
 def Decls.elimApp? (Δ : Decls) (e : Expr) : Option (Expr × List Alt) := do
   let .const c _ := e.getAppFn | none
-  let r ← Δ.elim c
+  let r ← Δ.elims c
   let args := e.getAppArgs.toList
   if args.length = r.arity then
     let alts ← (r.ctors.zip (args.drop r.minors)).mapM fun ((k, n), m) => return ⟨k, n, ← lamBody? n m⟩

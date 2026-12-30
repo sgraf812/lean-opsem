@@ -13,7 +13,9 @@ variable {S : Type u} {V : Type v} {K : Type w} {r : S → S → Prop} {final : 
   {n : Nat} {κ κ' : K} {s t : S} {x : Run V}
 
 /-- `Runs r final ret n κ s x`: `x` is the outcome of `s` with the bound `n`, where `ret v κ` is the
-state that returns `v` to the stack `κ`. If `x` is `timeout`, then `s` makes at least `n` steps. -/
+state that returns `v` to the stack `κ`. If `x` is `timeout`, then `s` makes at least `n` steps.
+This is a step-indexed logical relation with equality on values: `step` closes it under expansion,
+and `bind` composes it along the stack. -/
 def Runs (r : S → S → Prop) (final : S → Bool) (ret : V → K → S) (n : Nat) (κ : K) (s : S) : Run V → Prop
   | .ok v => Steps r s (ret v κ)
   | .stuck => ∃ t, Steps r s t ∧ Stuck r final t

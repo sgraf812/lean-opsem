@@ -40,24 +40,18 @@ inductive Step : State → State → Prop
   | proj : σ x = some v → v.field? S i = some w → Step (.evalLet (.proj S i x) σ κ) (.ret w κ)
   | app : σ f = some v → Env.args σ as = some vs → Step (.evalLet (.fvar f as) σ κ) (.ret v (vs.map .arg ++ κ))
   | constApp : Env.args σ as = some vs → Step (.evalLet (.const c us as) σ κ) (.const c (vs.map .arg ++ κ))
-  | delta : Γ.decl c = some (.defn ([], b)) → Step (.const c κ) (.eval b (fun _ => none) κ)
-  | lam : Γ.decl c = some (.defn (ps, b)) → ps ≠ [] → Step (.const c κ) (.ret (.clo (fun _ => none) (ps, b)) κ)
-  | const : Γ.decl c = some d → construct d c [] = some v → Step (.const c κ) (.ret v κ)
+  | delta : Γ.decls c = some (.defn ([], b)) → Step (.const c κ) (.eval b (fun _ => none) κ)
+  | lam : Γ.decls c = some (.defn (ps, b)) → ps ≠ [] → Step (.const c κ) (.ret (.clo (fun _ => none) (ps, b)) κ)
+  | ctorOrPrim : Γ.decls c = some d → d.apply? c [] = some v → Step (.const c κ) (.ret v κ)
   | arg : Step (.ret f (.arg v :: κ)) (.ret v (.fn f :: κ))
   | appErased : Step (.ret a (.fn .erased :: κ)) (.ret .erased κ)
   | beta : Step (.ret a (.fn (.clo σ ([p], b)) :: κ)) (.eval b (Env.set σ p a) κ)
   | more : ps ≠ [] → Step (.ret a (.fn (.clo σ (p :: ps, b)) :: κ)) (.ret (.clo (Env.set σ p a) (ps, b)) κ)
-  | pap : Γ.decl c = some d → construct d c (as ++ [a]) = some v → Step (.ret a (.fn (.pap c as) :: κ)) (.ret v κ)
+  | pap : Γ.decls c = some d → d.apply? c (as ++ [a]) = some v → Step (.ret a (.fn (.pap c as) :: κ)) (.ret v κ)
 
-def State.isFinal : State → Bool
+@[grind] def State.isFinal : State → Bool
   | .ret _ [] => true
   | _ => false
-
-@[grind =] theorem State.isFinal_eval : (State.eval c σ κ).isFinal = false := rfl
-@[grind =] theorem State.isFinal_evalLet : (State.evalLet e σ κ).isFinal = false := rfl
-@[grind =] theorem State.isFinal_const : (State.const c κ).isFinal = false := rfl
-@[grind =] theorem State.isFinal_nil : (State.ret v []).isFinal = true := rfl
-@[grind =] theorem State.isFinal_cons : (State.ret v (F :: κ)).isFinal = false := rfl
 
 def State.init (c : Name) : State := .const c []
 
