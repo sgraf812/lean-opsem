@@ -29,7 +29,7 @@ grind_pattern Adequate.eval => Adequate Δ n, State.eval e ρ κ, Expr.eval Δ e
 grind_pattern Adequate.apply => Adequate Δ n, State.ret a (.fn f :: κ), Expr.apply Δ f a n
 
 theorem adequate (n : Nat) : Adequate Δ n := by
-  induction n <;> constructor <;> intro e <;> cases e <;> grind
+  induction n <;> constructor <;> intro e <;> cases e <;> grind [eval, apply]
 
 theorem steps_iff : Steps (Step Δ) (.eval e ρ []) (.ret v []) ↔ ∃ n, eval Δ e ρ n = .ok v :=
   Runs.ok_iff Step.deterministic State.normal_of_isFinal (fun _ => rfl)

@@ -38,7 +38,7 @@ theorem Adequate.foldlM (h : Adequate Γ n) (f : Val) (as : List Val) (κ : List
 grind_pattern Adequate.foldlM => Adequate Γ n, State.ret f (as.map .arg ++ κ), as.foldlM (fun f a => Pure.apply Γ f a n) f
 
 theorem adequate (n : Nat) : Adequate Γ n := by
-  induction n <;> constructor <;> intro e <;> cases e <;> grind
+  induction n <;> constructor <;> intro e <;> cases e <;> grind [eval, evalLet, const, apply]
 
 theorem steps_iff : Steps (Step Γ) (.init c) (.ret v []) ↔ ∃ n, const Γ c n = .ok v :=
   Runs.ok_iff Step.deterministic State.normal_of_isFinal (fun _ => rfl)

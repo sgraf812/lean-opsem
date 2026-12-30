@@ -15,7 +15,7 @@ variable (Γ : Decls)
 
 mutual
 /-- The outcome of `c` in the environment `σ` with the fuel in the last argument. -/
-@[grind] def eval (c : Code .pure) (σ : Env) : Nat → Run Val
+def eval (c : Code .pure) (σ : Env) : Nat → Run Val
   | 0 => .timeout
   | n + 1 =>
     match c with
@@ -31,7 +31,7 @@ mutual
     | .return x => σ x
     | .unreach _ => .stuck
 
-@[grind] def evalLet (e : LetValue .pure) (σ : Env) : Nat → Run Val
+def evalLet (e : LetValue .pure) (σ : Env) : Nat → Run Val
   | 0 => .timeout
   | n + 1 =>
     match e with
@@ -43,7 +43,7 @@ mutual
       let vs ← Env.args σ as
       vs.foldlM (fun f a => apply f a n) (← const c n)
 
-@[grind] def const (c : Name) : Nat → Run Val
+def const (c : Name) : Nat → Run Val
   | 0 => .timeout
   | n + 1 => do
     match ← Γ.decls c with
@@ -51,7 +51,7 @@ mutual
     | d => d.mkConstApp? c []
 
 /-- Application to one argument. A function runs when it receives its last parameter. -/
-@[grind] def apply (f a : Val) : Nat → Run Val
+def apply (f a : Val) : Nat → Run Val
   | 0 => .timeout
   | n + 1 =>
     match f with

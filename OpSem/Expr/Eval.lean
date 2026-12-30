@@ -15,7 +15,7 @@ variable (Δ : Decls)
 
 mutual
 /-- The outcome of `e` in the environment `ρ` with the fuel in the last argument. -/
-@[grind] def eval (e : Expr) (ρ : Env Val) : Nat → Run Val
+def eval (e : Expr) (ρ : Env Val) : Nat → Run Val
   | 0 => .timeout
   | n + 1 =>
     match Δ.elimApp? e with
@@ -37,7 +37,7 @@ mutual
         | d => d.mkConstApp? c []
       | .app f a => do apply (← eval f ρ n) (← eval a ρ n) n
 
-@[grind] def apply (f a : Val) : Nat → Run Val
+def apply (f a : Val) : Nat → Run Val
   | 0 => .timeout
   | n + 1 =>
     match f with
