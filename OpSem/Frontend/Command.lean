@@ -23,7 +23,7 @@ elab tk:"#opsem_eval " t:term : command => withoutModifyingEnv <| liftTermElabM 
     if ← MonadLog.hasErrors then throwAbortTerm
     let (v, missing) ← run e
     let why := match v, missing.take 3 with
-      | .stuck, c :: cs => s!", no model of {", ".intercalate ((c :: cs).map toString)}{if missing.length > 3 then ", …" else ""}"
+      | .stuck, c :: cs => s!"; the program mentions constants without a model: {", ".intercalate ((c :: cs).map toString)}{if missing.length > 3 then ", …" else ""}"
       | _, _ => ""
     logInfoAt tk (v.show (·.show) ++ why)
 

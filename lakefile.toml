@@ -3,3 +3,4 @@ defaultTargets = ["OpSem"]
 
 [[lean_lib]]
 name = "OpSem"
+globs = ["OpSem.*"]

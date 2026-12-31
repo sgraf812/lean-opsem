@@ -31,11 +31,14 @@ inductive Val where
   | clo (ρ : Env Val) (body : Expr)
 
 /-- Types are erased, so universe levels do not affect evaluation. A declaration has no universe
-parameters, and the levels of a constant are ignored. -/
+parameters, and the levels of a constant are ignored. For an eliminator, the discriminant is argument
+`major`, the minor premises start at argument `minors`, and `ctors` lists the constructors with their
+numbers of fields. -/
 inductive Decl where
   | defn (body : Expr)
   | ctor (numParams numFields : Nat)
   | prim (arity : Nat) (run : List Val → Option Val)
+  | elim (arity major minors : Nat) (ctors : List (Name × Nat))
 
 def Val.ofByte (b : UInt8) : Val :=
   .data ``UInt8.ofBitVec [.data ``BitVec.ofFin [.data ``Fin.mk [.lit (.natVal b.toNat), .erased]]]
@@ -61,7 +64,7 @@ def Val.field? (k : Name) (i : Nat) : Val → Option Val
 primitive. With too few arguments, it is a partial application. -/
 def Decl.mkConstApp? (d : Decl) (c : Name) (args : List Val) : Option Val :=
   match d with
-  | .defn _ => none
+  | .defn _ | .elim .. => none
   | .ctor np nf => if args.length < np + nf then some (.pap c args)
     else if args.length = np + nf then some (.data c (args.drop np)) else none
   | .prim n run => if args.length < n then some (.pap c args)
@@ -86,18 +89,9 @@ def selectAlt (alts : List Alt) : Val → Option (Expr × List Val)
     let a ← alts.find? (·.ctor = k)
     if vs.length = a.numFields then some (a.body, vs) else none
 
-/-- An eliminator: the discriminant is argument `major`, and the minor premises start at argument
-`minors`. `ctors` lists the constructors with their numbers of fields. -/
-structure Elim where
-  arity : Nat
-  major : Nat
-  minors : Nat
-  ctors : List (Name × Nat)
-
 /-- `structCtor` maps a structure to its constructor. -/
 structure Decls where
   decls : Name → Option Decl
-  elims : Name → Option Elim
   structCtor : Name → Option Name
 
 /-- The body of `n` nested lambdas. -/
@@ -109,11 +103,11 @@ def lamBody? : Nat → Expr → Option Expr
 /-- `e` as an eliminator with all its arguments: the discriminant and the alternatives. -/
 def Decls.elimApp? (Δ : Decls) (e : Expr) : Option (Expr × List Alt) := do
   let .const c _ := e.getAppFn | none
-  let r ← Δ.elims c
+  let .elim arity major minors ctors ← Δ.decls c | none
   let args := e.getAppArgs.toList
-  if args.length = r.arity then
-    let alts ← (r.ctors.zip (args.drop r.minors)).mapM fun ((k, n), m) => return ⟨k, n, ← lamBody? n m⟩
-    return (← args[r.major]?, alts)
+  if args.length = arity then
+    let alts ← (ctors.zip (args.drop minors)).mapM fun ((k, n), m) => return ⟨k, n, ← lamBody? n m⟩
+    return (← args[major]?, alts)
   else none
 
 end Expr

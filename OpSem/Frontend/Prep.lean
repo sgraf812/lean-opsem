@@ -20,17 +20,18 @@ def withAlts (ms : List (Expr × Nat)) (k : List Expr → MetaM Expr) : MetaM Ex
 
 /-- A matcher with all its arguments, unfolded. -/
 def unfoldMatcher (c : Name) (info : MatcherInfo) (us : List Level) (as : Array Expr) : MetaM Expr := do
-  let i := info.getFirstAltPos
-  let ms := (as.extract i (i + info.numAlts)).zip info.altNumParams
+  let i := info.getFirstDiscrPos
+  let ns := Array.replicate info.numDiscrs 0 ++ info.altNumParams
+  let ms := (as.extract i info.arity).zip ns
   let f := (← getConstInfo c).instantiateValueLevelParams! us
-  withAlts ms.toList fun xs => return f.beta (as.extract 0 i ++ xs.toArray ++ as.extract (i + info.numAlts))
+  withAlts ms.toList fun xs => return f.beta (as.extract 0 i ++ xs.toArray ++ as.extract info.arity)
 
 /-- A sparse `casesOn` with all its arguments as a `casesOn`: each constructor without its own
 alternative calls the default alternative. -/
 def fullCasesOn (info : SparseCasesOnInfo) (us : List Level) (as : Array Expr) : MetaM Expr := do
   let alts := as.extract (info.majorPos + 1) info.arity
   withAlts [(alts.back!, 1)] fun ds => do
-    let other ← mkAppM' ds.head! #[mkApp (.const ``lcProof []) (← whnf (← inferType alts.back!)).bindingDomain!]
+    let other := mkApp ds.head! (mkApp (.const ``lcProof []) (← whnf (← inferType alts.back!)).bindingDomain!)
     let mut e := mkAppN (.const (mkCasesOnName info.indName) us) (as.extract 0 (info.majorPos + 1))
     for k in (← getConstInfoInduct info.indName).ctors do
       let minor ← match info.insterestingCtors.idxOf? k with
@@ -59,16 +60,16 @@ def rewriteHead? (c : Name) (us : List Level) (as : Array Expr) : MetaM (Option 
   if Compiler.hasMacroInlineAttribute env c then return ← unfold
   return none
 
-/-- The `cases` declaration of a `casesOn` or of a recursor without recursive occurrences. -/
-def elim? (c : Name) : MetaM (Option Expr.Elim) := do
+/-- The declaration of a `casesOn` or of a recursor without recursive occurrences. -/
+def elim? (c : Name) : MetaM (Option Expr.Decl) := do
   if isCasesOnRecursor (← getEnv) c then
     let .inductInfo iv ← getConstInfo c.getPrefix | return none
     let m := iv.numParams + 1 + iv.numIndices
-    return some ⟨m + 1 + iv.ctors.length, m, m + 1, ← fields iv.ctors⟩
+    return some (.elim (m + 1 + iv.ctors.length) m (m + 1) (← fields iv.ctors))
   let some (.recInfo rv) := (← getEnv).find? c | return none
   let .inductInfo iv ← getConstInfo rv.getMajorInduct | return none
-  if iv.isRec || rv.numMotives != 1 then return none
-  return some ⟨rv.getMajorIdx + 1, rv.getMajorIdx, rv.numParams + 1, ← fields iv.ctors⟩
+  if iv.isRec || rv.numMotives != 1 || (Compiler.getImplementedBy? (← getEnv) c).isSome then return none
+  return some (.elim (rv.getMajorIdx + 1) rv.getMajorIdx (rv.numParams + 1) (← fields iv.ctors))
 where fields ks := ks.mapM fun k => do
   let .ctorInfo cv ← getConstInfo k | throwError "{k}"
   return (k, cv.numFields)
@@ -78,7 +79,7 @@ def etaArity (c : Name) : MetaM Nat := do
   let env ← getEnv
   if let some n := [(``Quot.lift, 6), (``Quot.mk, 3), (``lcUnreachable, 1), (``withPtrEq, 5)].lookup c then return n
   if let some (.ctorInfo cv) := env.find? c then return cv.numParams + cv.numFields
-  if let some r ← elim? c then return r.arity
+  if let some (.elim arity ..) ← elim? c then return arity
   if isNoConfusion env c then return (getNoConfusionInfo env c).arity
   return 0
 
@@ -99,10 +100,10 @@ def reduceElim? (c : Name) (us : List Level) (as : Array Expr) : MetaM (Option E
     return some (.app (.const ``lcUnreachable [← getLevel t]) t)
   if c matches ``Eq.recOn | ``Eq.ndrec | ``HEq.ndrec then
     return some ((← getConstInfo c).instantiateValueLevelParams! us |>.beta as)
-  if let some r ← elim? c then
-    let some (_, n) := r.ctors.head? | return ← unreachable
+  if let some (.elim arity _ minors ctors) ← elim? c then
+    let some (_, n) := ctors.head? | return ← unreachable
     unless ← isInductivePredicateVal (← getConstInfoInduct c.getPrefix) do return none
-    return some (mkAppN (← applyProofs as[r.minors]! n) (as.extract r.arity as.size))
+    return some (mkAppN (← applyProofs as[minors]! n) (as.extract arity as.size))
   if isNoConfusion env c then
     let minor n := do
       let i := (getNoConfusionInfo env c).arity
@@ -134,9 +135,9 @@ partial def prep (e : Expr) : MetaM Expr := do
     let n ← etaArity c
     if as.size < n then return ← prep (← etaExpandN e (n - as.size))
     if let some e ← reduceElim? c us as then return ← prep e
-    if let some r ← elim? c then
+    if let some (.elim _ _ minors ctors) ← elim? c then
       return mkAppN (.const c us) (← as.mapIdxM fun i a =>
-        if i < r.minors then prep a else match r.ctors[i - r.minors]? with
+        if i < minors then prep a else match ctors[i - minors]? with
           | some (_, n) => minor n a
           | none => prep a)
   match e with

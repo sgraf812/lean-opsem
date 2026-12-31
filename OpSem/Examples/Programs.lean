@@ -54,7 +54,7 @@ def t8 := useP 3 ⟨_, two (Classical.choose exx)⟩
 #opsem_eval t8
 initialize seven : Nat ← pure 7
 def t9 := seven
-/-- info: stuck, no model of OpSem.Examples.seven -/
+/-- info: stuck; the program mentions constants without a model: OpSem.Examples.seven -/
 #guard_msgs in
 #opsem_eval t9
 inductive N where | z | s (n : N)
@@ -151,7 +151,7 @@ def u7 : Nat := @Eq.rec Nat (ext 1 2) (fun _ _ => Nat) 42 (ext 1 2) rfl
 #opsem_eval u7
 @[noinline] def ignoreFn (_ : Nat → Nat) : Nat := 42
 def u8 : Nat := let f : Nat → Nat := Bool.casesOn true (fun y => y) (let z := ext 1 2; fun y => z + y); ignoreFn f
-/-- info: stuck, no model of OpSem.Examples.ext -/
+/-- info: stuck; the program mentions constants without a model: OpSem.Examples.ext -/
 #guard_msgs in
 #opsem_eval u8
 def dv := spin 0
@@ -224,7 +224,7 @@ def head := [4, 5, 6].head!
 def table : Array Nat := (List.range 300).toArray
 def look (n : Nat) : Nat := if h : n < table.size then table[n] else 0
 def look3 := look 3
-/-- info: stuck, no model of Array.size, Array.mk, Array.getInternal -/
+/-- info: stuck; the program mentions constants without a model: Array.size, Array.mk, Array.getInternal -/
 #guard_msgs in
 #opsem_eval look3
 
@@ -264,7 +264,7 @@ with
 /-- info: 2 -/
 #guard_msgs in
 #opsem_eval match Sized.node .leaf (.node .leaf .leaf) with | .node _ (.node ..) => 2 | _ => 1
-/-- info: stuck, no model of OpSem.Examples.Sized.rec -/
+/-- info: stuck; the program mentions constants without a model: OpSem.Examples.Sized.rec -/
 #guard_msgs in
 #opsem_eval Sized.leaf.size
 def Sized.foo._override (_ : Sized) := 99
@@ -464,6 +464,96 @@ set_option opsem.fuel 100 in
 #guard_msgs in
 set_option opsem.fuel 10 in
 #opsem_eval count 50
+
+def nested : Nat → Nat | 0 => 0 | n + 1 => match nested n with | 0 => 1 | 1 => 2 | k => k
+/-- info: 2 -/
+#guard_msgs in
+#opsem_eval nested 40
+def nested2 : Nat → Nat × Nat | 0 => (0, 1) | n + 1 => match nested2 n, nested2 n with | (a, _), (_, b) => (b, a)
+/-- info: (Prod.mk 0 1) -/
+#guard_msgs in
+#opsem_eval nested2 8
+
+set_option genCtorIdx false in
+inductive Manual | foo | bar
+def Manual.index : Manual → Nat | .foo => 3 | .bar => 4
+@[implemented_by Manual.index] def Manual.ctorIdx (_ : Manual) : Nat := 8
+/-- info: 4 -/
+#guard_msgs in
+#opsem_eval Manual.bar.ctorIdx
+set_option genCtorIdx false in
+inductive Tagged | foo | bar
+unsafe def Tagged.read (x : Tagged) := getObjTagNat x
+@[implemented_by Tagged.read] opaque Tagged.ctorIdx : Tagged → Nat
+/-- info: 1 -/
+#guard_msgs in
+#opsem_eval Tagged.bar.ctorIdx
+/-- info: 2 -/
+#guard_msgs in
+#opsem_eval Col3.b.ctorIdx
+
+inductive Day | m | t | w (x : Nat) | h (y : Nat) | f
+def score (d : Day) : Nat := match d with | .w n => n + 1 | _ => 40
+/-- info: 8 -/
+#guard_msgs in
+#opsem_eval @score._sparseCasesOn_1 (fun _ => Nat) Day.m id (fun {_} => 8)
+
+@[extern "bad"] opaque bad : Nat → Nat
+/-- info: stuck; the program mentions constants without a model: OpSem.Examples.bad -/
+#guard_msgs in
+#opsem_eval let n := match "a" with | ⟨⟨⟨_⟩⟩, _⟩ => 40; bad n
+/-- info: stuck; the program mentions constants without a model: OpSem.Examples.bad -/
+#guard_msgs in
+#opsem_eval (if true then lcUnreachable else bad 3 : Nat)
+
+/-- info: 4 -/
+#guard_msgs in
+#opsem_eval (Nat.rec (motive := fun _ => Nat) 1 (fun _ k => k + 1) 3 : Nat)
+def onlyBranch (b : Bool) (n : Nat) : Nat := let x := spin n; if b then x + x else 3
+/-- info: timeout -/
+#guard_msgs in
+#opsem_eval onlyBranch false 0
+class Two (n : Nat) where
+  a : Nat
+  b : Nat
+instance spinInst (n : Nat) : Two n := match spin n with | 0 => ⟨3, 4⟩ | _ => ⟨4, 5⟩
+def lateInst (b : Bool) (n : Nat) : Nat := if b then (spinInst n).a + (spinInst n).b else 3
+/-- info: 3 -/
+#guard_msgs in
+#opsem_eval lateInst false 0
+inductive Late | a (n : Nat) | b (n : Nat)
+with
+  @[computed_field] cost : Late → Nat | .a n => spin n | .b n => n
+@[noinline] def mkLate (n : Nat) : Late := .a n
+def lateField (n : Nat) : Nat := match mkLate n with | .a k => k | .b _ => 9
+/-- info: 5 -/
+#guard_msgs in
+#opsem_eval lateField 5
+@[macro_inline] def delay (n : Nat) : Nat := choose false fun _ => n
+def delayed (n : Nat) : Nat := True.casesOn (motive := fun _ => Nat → Nat) trivial delay (spin n)
+/-- info: 7 -/
+#guard_msgs in
+#opsem_eval delayed 0
+
+def liftDelay (n : Nat) : Nat :=
+  Quot.lift (r := fun a b : Nat => a = b) delay (fun _ _ h => congrArg delay h) (Quot.mk _ (spin n))
+/-- info: timeout -/
+#guard_msgs in
+#opsem_eval liftDelay 0
+@[macro_inline] def dbl (n : Nat) : Nat := n + n
+@[noinline] def mkq (n : Nat) : Quot fun a b : Nat => a = b := Quot.mk _ n
+macro "lifts% " k:num : term =>
+  k.getNat.foldM (init := Lean.Syntax.mkNumLit "1") fun _ _ e => `(Quot.lift dbl (fun _ _ h => congrArg dbl h) (mkq $e))
+/-- info: 1048576 -/
+#guard_msgs in
+#opsem_eval lifts% 20
+
+inductive Nb | a | b
+unsafe def Nb.recImpl {motive : Nb → Sort u} (a : motive .a) (_ : motive .b) (t : Nb) : motive t := unsafeCast a
+attribute [implemented_by Nb.recImpl] Nb.rec
+/-- info: 1 -/
+#guard_msgs in
+#opsem_eval (Nb.rec 1 2 Nb.b : Nat)
 
 end Examples
 

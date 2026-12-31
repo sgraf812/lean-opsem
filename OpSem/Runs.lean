@@ -28,8 +28,9 @@ namespace Runs
 theorem stuck (h : Normal r s) (h' : final s = false) : Runs r final ret n κ s .stuck := ⟨s, ⟨0, .refl _⟩, h, h'⟩
 grind_pattern stuck => Runs r final ret n κ s .stuck
 
-theorem trans (h : Steps r s t) (h' : Runs r final ret n κ t x) : Runs r final ret n κ s x := by
-  obtain ⟨i, h⟩ := h
+/-- Prepending `m` steps allows raising the bound by at most `m`. -/
+theorem trans (h : RelatesInSteps r s t m) (h' : Runs r final ret n κ t x) (le : k ≤ m + n) :
+    Runs r final ret k κ s x := by
   match x, h' with
   | .ok _, ⟨_, h'⟩ => exact ⟨_, h.trans h'⟩
   | .stuck, ⟨_, ⟨_, h'⟩, hs⟩ => exact ⟨_, ⟨_, h.trans h'⟩, hs⟩
@@ -37,18 +38,15 @@ theorem trans (h : Steps r s t) (h' : Runs r final ret n κ t x) : Runs r final 
 
 /-- A step that does not use the bound. -/
 theorem silent (h : r s t) (h' : Runs r final ret n κ t x) : Runs r final ret n κ s x :=
-  trans ⟨1, .head h (.refl _)⟩ h'
+  trans (.head h (.refl _)) h' (by omega)
 
-theorem step (h : r s t) (h' : Runs r final ret n κ t x) : Runs r final ret (n + 1) κ s x := by
-  match x, h' with
-  | .ok _, ⟨_, h'⟩ => exact ⟨_, .head h h'⟩
-  | .stuck, ⟨_, ⟨_, h'⟩, hs⟩ => exact ⟨_, ⟨_, .head h h'⟩, hs⟩
-  | .timeout, ⟨_, _, hn, h'⟩ => exact ⟨_, _, by omega, .head h h'⟩
+theorem step (h : r s t) (h' : Runs r final ret n κ t x) : Runs r final ret (n + 1) κ s x :=
+  trans (.head h (.refl _)) h' (by omega)
 
 theorem bind {f : V → Run V} (h : Runs r final ret n κ' s x)
     (h' : ∀ v, x = .ok v → Runs r final ret n κ (ret v κ') (f v)) : Runs r final ret n κ s (x >>= f) := by
   match x, h with
-  | .ok v, h => simpa using trans h (h' v rfl)
+  | .ok v, ⟨_, h⟩ => simpa using trans h (h' v rfl) (Nat.le_add_left _ _)
   | .stuck, h => rw [Run.stuck_bind]; exact h
   | .timeout, h => rw [Run.timeout_bind]; exact h
 grind_pattern bind => Runs r final ret n κ' s x, Runs r final ret n κ s (x >>= f)

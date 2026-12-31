@@ -22,8 +22,6 @@ inductive RelatesInSteps (r : α → α → Prop) : α → α → Nat → Prop
 /-- An element is normal if it is not reducible. -/
 @[expose] def Normal (r : α → α → Prop) (x : α) : Prop := ¬ Reducible r x
 
-theorem Normal.not_rel (h : Normal r a) (h' : r a b) : False := h ⟨b, h'⟩
-
 theorem RelatesInSteps.head (h : r a b) (h' : RelatesInSteps r b c n) : RelatesInSteps r a c (n + 1) := by
   induction h' with
   | refl => exact .tail _ _ _ _ (.refl _) h
@@ -44,14 +42,6 @@ theorem RelatesInSteps.succ' (h : RelatesInSteps r a b (n + 1)) : ∃ c, r a c �
     cases h with | tail _ _ _ h₁ h₂ =>
     obtain ⟨c, hc, h⟩ := ih h₁
     exact ⟨c, hc, .tail _ _ _ _ h h₂⟩
-
-/-- Proves that an element is normal, or that it is normal iff a condition holds, by the inversion of
-the inductive relation `r`. -/
-macro "normal_by_cases " r:ident : tactic => `(tactic| (
-  try simp only [Option.eq_none_iff_forall_ne_some]
-  first
-  | (rintro ⟨_, h⟩; grind [cases $r])
-  | (constructor <;> intro h; grind; rintro ⟨_, h⟩; grind [cases $r])))
 
 /-- Some number of steps of `r` leads from `a` to `b`. -/
 @[expose] def Steps (r : α → α → Prop) (a b : α) : Prop := ∃ n, RelatesInSteps r a b n

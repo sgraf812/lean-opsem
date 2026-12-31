@@ -5,13 +5,21 @@ open Lean Meta Lean.Compiler.LCNF
 namespace OpSem
 
 /-- The models of primitive functions. -/
-def prims : List (Name × Expr.Decl) :=
+def prims (env : Environment) : List (Name × Expr.Decl) :=
   let nat? : Expr.Val → Option Nat | .lit (.natVal n) => some n | _ => none
   let nat n := Expr.Val.lit (.natVal n)
   let bool (b : Bool) := Expr.Val.data (if b then ``true else ``false) []
   let op f := .prim 2 fun | [a, b] => return f (← nat? a) (← nat? b) | _ => none
   let dec f := op fun a b => Expr.Val.data ``Decidable.intro [bool (f a b), .erased]
-  [(``Nat.zero, .prim 0 fun _ => some (nat 0)),
+  -- The runtime tag of a constructor is its index in inductive types without a builtin representation.
+  let tag : List Expr.Val → Option Expr.Val := fun args => do
+    let [_, .data k _] := args | none
+    let some (.ctorInfo cv) := env.find? k | none
+    let some (.inductInfo iv) := env.find? cv.induct | none
+    guard (iv.numCtors > 1 && !isRuntimeBuiltinType cv.induct)
+    return nat cv.cidx
+  [(``getObjTagNat, .prim 2 tag),
+   (``Nat.zero, .prim 0 fun _ => some (nat 0)),
    (``Nat.succ, .prim 1 fun | [a] => return nat ((← nat? a) + 1) | _ => none),
    (``Nat.add, op fun a b => nat (a + b)), (``Nat.sub, op fun a b => nat (a - b)),
    (``Nat.mul, op fun a b => nat (a * b)),
@@ -40,19 +48,18 @@ def body? (c : Name) : MetaM (Option Expr) := do
   let some v := ci.value? (allowOpaque := true) | return none
   return some (← prep (← lambdaTelescope v fun xs b => do mkLambdaFVars xs (← etaExpand b)))
 
-/-- Whether Lean generates an implementation of `c`: `c` is a constructor index, a computed field, or a
-constructor of a type with computed fields. Lean also implements the `casesOn` of such a type. -/
+/-- Whether Lean overrides `c` to store or retrieve computed fields. -/
 def hasGeneratedImpl (env : Environment) (c : Name) : Bool :=
-  (isCtorIdxCore? env c).isSome || Elab.ComputedFields.computedFieldAttr.hasTag env c ||
+  Elab.ComputedFields.computedFieldAttr.hasTag env c ||
   match env.find? c with
   | some (.ctorInfo cv) => (Compiler.getImplementedBy? env (mkCasesOnName cv.induct)).isSome
   | _ => false
 
 /-- The declaration of `c`, or `none` if `c` has no model. -/
 def decl? (c : Name) : MetaM (Option Expr.Decl) := do
-  if let some d := prims.lookup c then return some d
   let env ← getEnv
-  if (← elim? c).isSome then return none
+  if let some d := (prims env).lookup c then return some d
+  if let some d ← elim? c then return some d
   if let some c' := (Compiler.getImplementedBy? env c).filter fun _ => !hasGeneratedImpl env c then
     return some (.defn (.const c' []))
   if isExtern env c || hasInitAttr env c then return none
@@ -62,10 +69,9 @@ def decl? (c : Name) : MetaM (Option Expr.Decl) := do
   | some (.defnInfo _) | some (.opaqueInfo _) => return (← body? c).map .defn
   | _ => return none
 
-/-- Adds the declarations and eliminators that `cs` reach. The second result lists the constants without
-a model. -/
-partial def reach (cs : List Name) (ds : NameMap Expr.Decl := {}) (es : NameMap Expr.Elim := {})
-    (missing : List Name := []) (seen : NameSet := {}) : MetaM (Expr.Decls × List Name) := do
+/-- Adds the declarations that `cs` reach. The second result lists the constants without a model. -/
+partial def reach (cs : List Name) (ds : NameMap Expr.Decl := {}) (missing : List Name := []) (seen : NameSet := {}) :
+    MetaM (Expr.Decls × List Name) := do
   checkSystem "reach"
   match cs with
   | [] =>
@@ -73,15 +79,14 @@ partial def reach (cs : List Name) (ds : NameMap Expr.Decl := {}) (es : NameMap 
     let structCtor S := match env.find? S with
       | some (.inductInfo { ctors := [k], .. }) => some k
       | _ => none
-    return (⟨ds.find?, es.find?, structCtor⟩, missing.reverse)
+    return (⟨ds.find?, structCtor⟩, missing.reverse)
   | c :: cs =>
-    if seen.contains c then return ← reach cs ds es missing seen
+    if seen.contains c then return ← reach cs ds missing seen
     let seen := seen.insert c
-    if let some e ← elim? c then return ← reach (e.ctors.map (·.1) ++ cs) ds (es.insert c e) missing seen
     let some d ← decl? c
-      | return ← reach cs ds es (if (← getConstInfo c) matches .inductInfo _ then missing else c :: missing) seen
+      | return ← reach cs ds (if (← getConstInfo c) matches .inductInfo _ then missing else c :: missing) seen
     let uses := if let .defn b := d then b.getUsedConstants.toList else []
-    reach (uses ++ cs) (ds.insert c d) es missing seen
+    reach (uses ++ cs) (ds.insert c d) missing seen
 
 register_option opsem.fuel : Nat := {
   defValue := 10000

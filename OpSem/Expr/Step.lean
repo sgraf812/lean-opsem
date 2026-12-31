@@ -78,20 +78,21 @@ grind_pattern Step.proj => Step Δ, State.ret v (.proj S i :: κ), v.field? k i,
 grind_pattern Step.elim => Step Δ, State.eval (.app f a) ρ κ, some (major, alts)
 grind_pattern Step.iota => Step Δ, State.ret v (.elim alts ρ :: κ), some (b, vs)
 
-theorem Step.not_normal (h : Step Δ s t) (h' : Normal (Step Δ) s) : False := h'.not_rel h
-grind_pattern Step.not_normal => Normal (Step Δ) s, Step Δ s t
+local macro "normal_by_cases" : tactic => `(tactic| (
+  try simp only [Option.eq_none_iff_forall_ne_some]
+  grind [Normal, Reducible, cases Step]))
 
-@[grind =] theorem normal_bvar : Normal (Step Δ) (.eval (.bvar i) ρ κ) ↔ ρ.bvars[i]? = none := by normal_by_cases Step
-@[grind =] theorem normal_fvar : Normal (Step Δ) (.eval (.fvar x) ρ κ) ↔ ρ.fvars x = none := by normal_by_cases Step
+@[grind =] theorem normal_bvar : Normal (Step Δ) (.eval (.bvar i) ρ κ) ↔ ρ.bvars[i]? = none := by normal_by_cases
+@[grind =] theorem normal_fvar : Normal (Step Δ) (.eval (.fvar x) ρ κ) ↔ ρ.fvars x = none := by normal_by_cases
 @[grind =] theorem normal_const : Normal (Step Δ) (.eval (.const c us) ρ κ) ↔
-    ∀ d, Δ.decls c = some d → (∀ b, d ≠ .defn b) ∧ d.mkConstApp? c [] = none := by normal_by_cases Step
+    ∀ d, Δ.decls c = some d → (∀ b, d ≠ .defn b) ∧ d.mkConstApp? c [] = none := by normal_by_cases
 @[grind =] theorem normal_proj : Normal (Step Δ) (.ret v (.proj S i :: κ)) ↔
-    ∀ k, Δ.structCtor S = some k → v.field? k i = none := by normal_by_cases Step
-@[grind =] theorem normal_elim : Normal (Step Δ) (.ret v (.elim alts ρ :: κ)) ↔ selectAlt alts v = none := by normal_by_cases Step
+    ∀ k, Δ.structCtor S = some k → v.field? k i = none := by normal_by_cases
+@[grind =] theorem normal_elim : Normal (Step Δ) (.ret v (.elim alts ρ :: κ)) ↔ selectAlt alts v = none := by normal_by_cases
 @[grind =] theorem normal_pap : Normal (Step Δ) (.ret a (.fn (.pap c as) :: κ)) ↔
-    ∀ d, Δ.decls c = some d → d.mkConstApp? c (as ++ [a]) = none := by normal_by_cases Step
-@[grind .] theorem normal_fn_lit : Normal (Step Δ) (.ret a (.fn (.lit l) :: κ)) := by normal_by_cases Step
-@[grind .] theorem normal_fn_data : Normal (Step Δ) (.ret a (.fn (.data k vs) :: κ)) := by normal_by_cases Step
+    ∀ d, Δ.decls c = some d → d.mkConstApp? c (as ++ [a]) = none := by normal_by_cases
+@[grind .] theorem normal_fn_lit : Normal (Step Δ) (.ret a (.fn (.lit l) :: κ)) := by normal_by_cases
+@[grind .] theorem normal_fn_data : Normal (Step Δ) (.ret a (.fn (.data k vs) :: κ)) := by normal_by_cases
 
 theorem Step.deterministic : Deterministic (Step Δ) := by
   intro s t u h h'
