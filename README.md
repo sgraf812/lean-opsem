@@ -76,6 +76,9 @@ In one known case, compiled code diverges although the program has a value. The 
 `fun {x} => f x` by `f`, so it evaluates `f` even if the function is never called. An example is
 `ignoreImplicit` in `Programs.lean`.
 
+The semantics evaluates recursors of all types without recursive occurrences, such as `Bool.rec`. The
+compiler supports only some of them, such as `And.rec` and `Eq.rec`, and rejects the others.
+
 ## Build
 
 `lake build` checks the proofs and runs the tests. The toolchain is a Lean nightly, and there are no

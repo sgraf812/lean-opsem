@@ -374,6 +374,12 @@ context:
 -/
 #guard_msgs in
 #opsem_eval []
+section
+variable (n : Nat)
+/-- error: cannot evaluate the variable `n` -/
+#guard_msgs in
+#opsem_eval n + 1
+end
 /-- error: Unknown constant `_opsem` -/
 #guard_msgs in
 #print _opsem

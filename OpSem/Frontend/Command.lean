@@ -18,6 +18,7 @@ elab tk:"#opsem_eval " t:term : command => withoutModifyingEnv <| runTermElabM f
     let e ← instantiateMVars e
     if ← logUnassignedUsingErrorInfos (← getMVars e) then throwAbortTerm
     if e.hasSyntheticSorry then throwAbortTerm
+    if let some x := (collectFVars {} e).fvarIds[0]? then throwError "cannot evaluate the variable `{Expr.fvar x}`"
     logInfoAt tk ((← run (← addTerm c e)).show (·.show))
 
 end OpSem
