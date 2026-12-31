@@ -413,6 +413,27 @@ context:
 -/
 #guard_msgs in
 #opsem_eval []
+def boxF {β : Type u} (b : Bool) (f g : Nat → β) : Option (Nat → β) := some (match b with | true => f | false => g)
+def boxG {β : Nat → Type u} (f : {x : Nat} → β x) : Option ({x : Nat} → β x) := some (fun {_} => f)
+/--
+info: Expr: (Option.some ◾)
+LCNF: (Option.some <fun>)
+-/
+#guard_msgs in
+#opsem_eval boxF true (fun _ => Nat) (fun _ => Bool)
+/--
+info: Expr: (Option.some <fun>)
+LCNF: (Option.some ◾)
+-/
+#guard_msgs in
+#opsem_eval boxG (β := fun _ => Type) (@fun _ => Nat)
+
+section
+variable (n : Nat)
+/-- error: cannot evaluate the variable `n` -/
+#guard_msgs in
+#opsem_eval n + 1
+end
 /-- error: Unknown constant `_opsem` -/
 #guard_msgs in
 #print _opsem

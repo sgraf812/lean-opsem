@@ -42,6 +42,41 @@ example : ¬ ToLCNF.Agree Δ Γ 3 idExpr fiveLCNF := by
   rw [ToLCNF.Agree] at h
   cases h with | fn h => cases h
 
+/-- `fun x => ◾` -/
+def boxExpr : Expr.Val := .clo {} (.sort 0)
+
+/-- `fun x := let y := ◾; return y` -/
+def boxLCNF : LCNF.Pure.Val :=
+  .clo (fun _ => none) ⟨[⟨`x⟩], .let ⟨⟨`y⟩, `y, .sort 0, .erased⟩ (.return ⟨`y⟩)⟩
+
+theorem boxExpr_steps : RelatesInSteps (Expr.Step Δ) (.ret a [.fn boxExpr]) (.ret .erased []) 2 :=
+  .head .beta (.head .sort (.refl _))
+
+theorem boxLCNF_steps : RelatesInSteps (LCNF.Pure.Step Γ) (.ret b [.fn boxLCNF]) (.ret .erased []) 5 :=
+  .head (.beta rfl) (.head .letE (.head .erased (.head .zeta (.head (.return (by simp [LCNF.Pure.Env.set])) (.refl _)))))
+
+theorem agree_erased : ToLCNF.Agree Δ Γ n .erased .erased := by
+  induction n using Nat.strongRecOn with | ind n ih =>
+  rw [ToLCNF.Agree]
+  refine .fn rfl rfl fun m hm a b _ k _ v hv => ⟨.erased, ⟨1, .head .appErased (.refl _)⟩, ?_⟩
+  cases hv.eq_normal Expr.Step.deterministic (.head .erased (.refl _)) (Expr.State.normal_of_isFinal rfl)
+    (Expr.State.normal_of_isFinal rfl)
+  exact ih _ (by omega)
+
+example : ToLCNF.Agree Δ Γ n .erased boxLCNF := by
+  rw [ToLCNF.Agree]
+  refine .fn rfl rfl fun m _ a b _ k _ v hv => ⟨.erased, ⟨5, boxLCNF_steps⟩, ?_⟩
+  cases hv.eq_normal Expr.Step.deterministic (.head .erased (.refl _)) (Expr.State.normal_of_isFinal rfl)
+    (Expr.State.normal_of_isFinal rfl)
+  exact agree_erased
+
+example : ToLCNF.Agree Δ Γ n boxExpr .erased := by
+  rw [ToLCNF.Agree]
+  refine .fn rfl rfl fun m _ a b _ k _ v hv => ⟨.erased, ⟨1, .head .appErased (.refl _)⟩, ?_⟩
+  cases hv.eq_normal Expr.Step.deterministic boxExpr_steps (Expr.State.normal_of_isFinal rfl)
+    (Expr.State.normal_of_isFinal rfl)
+  exact agree_erased
+
 end Examples
 
 end OpSem

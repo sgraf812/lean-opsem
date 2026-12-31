@@ -17,17 +17,16 @@ def litValue : Literal → LitValue
   | .strVal s => .str s
   | .byteArrayVal b => .byteArray b
 
-/-- `Same R v w`: `v` and `w` are the same data, where `R` relates the functions in `v` and `w`. -/
+/-- `Same R v w`: `v` and `w` are the same data, where `R` relates the functions in `v` and `w`. The
+value `◾` counts as a function, because `◾` applied to an argument is `◾`. -/
 inductive Same (R : Expr.Val → LCNF.Pure.Val → Prop) : Expr.Val → LCNF.Pure.Val → Prop where
-  | erased : Same R .erased .erased
   | lit : Same R (.lit l) (.lit (litValue l))
   | data : (h : vs.length = ws.length) → (∀ (i : Nat) (_ : i < vs.length), Same R vs[i] ws[i]) →
       Same R (.data k vs) (.data k ws)
-  | fn : f matches .clo .. | .pap .. → g matches .clo .. | .pap .. → R f g → Same R f g
+  | fn : f matches .erased | .clo .. | .pap .. → g matches .erased | .clo .. | .pap .. → R f g → Same R f g
 
 theorem Same.mono (h : Same R v w) (h' : ∀ f g, R f g → R' f g) : Same R' v w := by
   induction h with
-  | erased => exact .erased
   | lit => exact .lit
   | data h _ ih => exact .data h ih
   | fn hf hg h => exact .fn hf hg (h' _ _ h)

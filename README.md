@@ -48,7 +48,7 @@ theorem safe_iff : Safe (Step Δ) State.isFinal (.eval e ρ []) ↔ ∀ n, eval 
 returns a value, then the compiled program returns a value that agrees with it. Every program refines
 a diverging source program, and no program refines a stuck one. Two functions agree if they return
 values that agree for arguments that agree. For example, `fun x => x` agrees with its LCNF code, but not
-with a function that always returns `5`. That `toLCNF` satisfies `Refines` is not proved.
+with a function that always returns `5`. `◾` agrees with a function that always returns `◾`. That `toLCNF` satisfies `Refines` is not proved.
 
 ## Files
 
@@ -86,6 +86,9 @@ reasons are:
 In one known case, compiled code diverges although the program has a value. The compiler replaces
 `fun {x} => f x` by `f`, so it evaluates `f` even if the function is never called. An example is
 `ignoreImplicit` in `Programs.lean`.
+
+The semantics evaluates recursors of all types without recursive occurrences, such as `Bool.rec`. The
+compiler supports only some of them, such as `And.rec` and `Eq.rec`, and rejects the others.
 
 ## Build
 
