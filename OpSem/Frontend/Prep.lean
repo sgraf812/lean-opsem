@@ -102,12 +102,12 @@ def reduceElim? (c : Name) (us : List Level) (as : Array Expr) : MetaM (Option E
   if let some r ← elim? c then
     let some (_, n) := r.ctors.head? | return ← unreachable
     unless ← isInductivePredicateVal (← getConstInfoInduct c.getPrefix) do return none
-    return some ((← applyProofs as[r.minors]! n).beta (as.extract r.arity as.size))
+    return some (mkAppN (← applyProofs as[r.minors]! n) (as.extract r.arity as.size))
   if isNoConfusion env c then
     let minor n := do
       let i := (getNoConfusionInfo env c).arity
       let some m := as[i]? | return some (← etaExpandN e 1)
-      return some ((← applyProofs m n).beta (as.extract (i + 1) as.size))
+      return some (mkAppN (← applyProofs m n) (as.extract (i + 1) as.size))
     match getNoConfusionInfo env c with
     | .perCtor _ n => return ← minor n
     | .regular _ l r =>
@@ -123,7 +123,8 @@ def reduceElim? (c : Name) (us : List Level) (as : Array Expr) : MetaM (Option E
 
 /-- The program that `toLCNF` compiles for `e`: types and proofs are `◾`, head constants are
 rewritten, and each eliminator has all its arguments and a lambda for each field. -/
-partial def prep (e : Expr) : MetaM Expr := do
+partial def prep (e : Expr) : MetaM Expr := withIncRecDepth do
+  checkSystem "prep"
   if e matches .sort _ | .forallE .. then return box
   let t ← inferType e
   if ← isProp t <||> isTypeFormerType t then return box

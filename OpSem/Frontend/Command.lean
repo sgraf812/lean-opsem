@@ -6,19 +6,23 @@ namespace OpSem
 /-- Declares `e` as `c`, together with the functions of its `let rec`s. -/
 def addTerm (c : Name) (e : Expr) : TermElabM Expr := do
   let stx ← `(Parser.Command.definition| def $(mkIdent (`_root_ ++ c)) := $(← exprToSyntax e))
-  elabMutualDef #[] { header := "" } #[mkDefViewOfDef { isUnsafe := true, computeKind := .noncomputable } stx]
+  withOptions (warn.classDefReducibility.set · false) do
+    elabMutualDef #[] { header := "" } #[mkDefViewOfDef { isUnsafe := true, computeKind := .noncomputable } stx]
   return (← getConstInfoDefn c).value
 
-/-- `#opsem_eval t` prints the outcome of `t` in the semantics of `Expr`. -/
-elab tk:"#opsem_eval " t:term : command => withoutModifyingEnv <| runTermElabM fun _ => do
-  let c := `_opsem
+/-- `#opsem_eval t` prints the outcome of `t` in the semantics of `Expr`. For a stuck term, it lists the
+first constants without a model that `t` reaches. -/
+elab tk:"#opsem_eval " t:term : command => withoutModifyingEnv <| liftTermElabM do
+  let c ← mkAuxDeclName `_opsem
   withDeclName c do
-    let e ← elabTerm t none
-    synthesizeSyntheticMVarsNoPostponing
+    let e ← withoutErrToSorry do elabTerm t none <* synthesizeSyntheticMVarsNoPostponing
     let e ← instantiateMVars e
     if ← logUnassignedUsingErrorInfos (← getMVars e) then throwAbortTerm
-    if e.hasSyntheticSorry then throwAbortTerm
-    if let some x := (collectFVars {} e).fvarIds[0]? then throwError "cannot evaluate the variable `{Expr.fvar x}`"
-    logInfoAt tk ((← run (← addTerm c e)).show (·.show))
+    if (← instantiateMVars (← inferType e)).hasExprMVar then throwError "cannot infer the type of{indentExpr e}"
+    let (v, missing) ← run (← addTerm c e)
+    let why := match v, missing.take 3 with
+      | .stuck, c :: cs => s!", no model of {", ".intercalate ((c :: cs).map toString)}{if missing.length > 3 then ", …" else ""}"
+      | _, _ => ""
+    logInfoAt tk (v.show (·.show) ++ why)
 
 end OpSem

@@ -107,8 +107,6 @@ theorem State.normal_of_isFinal {Δ : Decls} {s : State} (h : s.isFinal) : Norma
   rintro ⟨t, h'⟩
   grind [cases Step]
 
-def State.init (c : Name) : State := .eval (.const c []) {} []
-
 end Expr
 
 end OpSem

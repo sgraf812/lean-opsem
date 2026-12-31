@@ -79,13 +79,15 @@ unsafe def compare : TermElabM Unit := do
         es ← try applications ss (.const c (us.map fun _ => u)) catch _ => pure []
     for e in es.take 8 do
       let some r ← compiled? e | continue
-      match ← run e, ← run r with
+      let v := (← run e).1
+      let w := (← run r).1
+      match v, w with
       | .stuck, _ => stuck := stuck + 1
       | .ok v, .ok w => if sameVal v w then agree := agree + 1 else logError m!"{e}: {v.show} and {w.show}"
-      | _, _ => logError m!"{e}: timeout"
+      | _, _ => logError m!"{e}: {v.show (·.show)} and {w.show (·.show)}"
   logInfo m!"agree {agree}, stuck {stuck}"
 
-/-- info: agree 975, stuck 459 -/
+/-- info: agree 980, stuck 454 -/
 #guard_msgs in
 set_option maxHeartbeats 0 in
 #eval compare

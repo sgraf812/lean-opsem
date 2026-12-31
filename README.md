@@ -48,18 +48,20 @@ theorem safe_iff : Safe (Step Δ) State.isFinal (.eval e ρ []) ↔ ∀ n, eval 
   outcomes that `Adequacy.lean` uses.
 - `OpSem/Frontend` implements `#opsem_eval`. It is not verified. `Prep.lean` applies the rewrites that
   the compiler pass `toLCNF` performs on its input.
-- `OpSem/Examples` contains the tests. `Compiled.lean` compares the semantics with compiled code: it
-  applies the functions of `Init` and `Std.Data` to sample arguments. Of 1,434 applications, 975 give
-  the same value and 459 are stuck. None gives a different value.
+- `OpSem/Examples` contains the tests. `Compiled.lean` compares the semantics with compiled code. It
+  applies the functions of `Init` and `Std.Data` to sample arguments and keeps each expression whose
+  compiled value it can read back. Of these 1,434 expressions, 980 give the same value and 454 are
+  stuck. None gives a different value.
 
 ## Limits
 
-A program is stuck when it reaches a function without a model. These are:
+A program is stuck when it reaches a function without a model. `#opsem_eval` then prints the first
+such functions that occur in the program. These are:
 
-- `extern` functions, except the operations on `Nat` that `prims` in `OpSem/Frontend/Program.lean` lists.
+- `extern` functions, except those that `prims` in `OpSem/Frontend/Program.lean` lists, mostly on `Nat`.
   Most programs with `Int`, `Char`, `String`, `Array` or fixed-width integers are stuck for this reason.
 - constants that `initialize` declares, `ST.Ref` and `IO`
-- computed fields
+- recursive computed fields
 - recursors of recursive types, which the compiler rejects as well
 - `unsafeCast` between types with different constructors
 
@@ -72,12 +74,23 @@ reasons are:
   alternative. An example is `u8` in `Programs.lean`.
 - `withPtrEq` compares pointers first.
 
-In one known case, compiled code diverges although the program has a value. The compiler replaces
-`fun {x} => f x` by `f`, so it evaluates `f` even if the function is never called. An example is
-`ignoreImplicit` in `Programs.lean`.
+Compiled code can diverge although the program has a value. The known reasons are:
+
+- The compiler replaces `fun {x} => f x` by `f`, so it evaluates `f` even if the function is never
+  called. An example is `ignoreImplicit` in `Programs.lean`.
+- A native executable evaluates constants such as `def d := spin 0` when it starts, even if the program
+  does not use them. `#eval` does not.
+
+The semantics treats all code as compiled in the current environment. If a function was compiled before
+a `@[csimp]` lemma or an `@[implemented_by]` attribute for one of its callees was added, then the
+compiled function does not use the replacement, but the semantics does. An example is `callsBefore` in
+`Programs.lean`.
 
 The semantics evaluates recursors of all types without recursive occurrences, such as `Bool.rec`. The
 compiler supports only some of them, such as `And.rec` and `Eq.rec`, and rejects the others.
+
+`set_option opsem.fuel n` changes the fuel of `#opsem_eval`, which is 10,000 by default. A large fuel can
+overflow the stack of Lean. A file that starts with `module` cannot import the package.
 
 ## Build
 

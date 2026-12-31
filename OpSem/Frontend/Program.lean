@@ -21,6 +21,8 @@ def prims : List (Name × Expr.Decl) :=
    (``Nat.land, op fun a b => nat (a &&& b)), (``Nat.lor, op fun a b => nat (a ||| b)),
    (``Nat.xor, op fun a b => nat (a ^^^ b)), (``Nat.shiftLeft, op fun a b => nat (a <<< b)),
    (``Nat.shiftRight, op fun a b => nat (a >>> b)),
+   (``Nat.pred, .prim 1 fun | [a] => return nat ((← nat? a) - 1) | _ => none),
+   (``Nat.log2, .prim 1 fun | [a] => return nat (← nat? a).log2 | _ => none),
    (``Nat.decEq, dec (· == ·)), (``Nat.decLt, dec Nat.blt), (``Nat.decLe, dec Nat.ble),
    (``Quot.mk, .ctor 2 1), (``lcUnreachable, .prim 0 fun _ => none),
    (``ByteArray.data, .prim 1 fun | [v] => v.field? ``ByteArray.mk 0 | _ => none),
@@ -38,17 +40,20 @@ def body? (c : Name) : MetaM (Option Expr) := do
   let some v := ci.value? (allowOpaque := true) | return none
   return some (← prep (← lambdaTelescope v fun xs b => do mkLambdaFVars xs (← etaExpand b)))
 
-/-- Whether Lean generated the implementation `c'` of `c`, for a constructor index or because of a
-computed field. -/
-def isGeneratedImpl (env : Environment) (c c' : Name) : Bool :=
-  (isCtorIdxCore? env c).isSome || c' == c ++ `_override && env.contains (c.getPrefix ++ `_impl)
+/-- Whether Lean generates an implementation of `c`: `c` is a constructor index, a computed field, or a
+constructor of a type with computed fields. Lean also implements the `casesOn` of such a type. -/
+def hasGeneratedImpl (env : Environment) (c : Name) : Bool :=
+  (isCtorIdxCore? env c).isSome || Elab.ComputedFields.computedFieldAttr.hasTag env c ||
+  match env.find? c with
+  | some (.ctorInfo cv) => (Compiler.getImplementedBy? env (mkCasesOnName cv.induct)).isSome
+  | _ => false
 
 /-- The declaration of `c`, or `none` if `c` has no model. -/
 def decl? (c : Name) : MetaM (Option Expr.Decl) := do
   if let some d := prims.lookup c then return some d
   let env ← getEnv
   if (← elim? c).isSome then return none
-  if let some c' := (Compiler.getImplementedBy? env c).filter (!isGeneratedImpl env c ·) then
+  if let some c' := (Compiler.getImplementedBy? env c).filter fun _ => !hasGeneratedImpl env c then
     return some (.defn (.const c' []))
   if isExtern env c || hasInitAttr env c then return none
   match env.find? c with
@@ -57,27 +62,37 @@ def decl? (c : Name) : MetaM (Option Expr.Decl) := do
   | some (.defnInfo _) | some (.opaqueInfo _) => return (← body? c).map .defn
   | _ => return none
 
-/-- Adds the declarations and eliminators that `cs` reach. -/
+/-- Adds the declarations and eliminators that `cs` reach. The second result lists the constants without
+a model. -/
 partial def reach (cs : List Name) (ds : NameMap Expr.Decl := {}) (es : NameMap Expr.Elim := {})
-    (seen : NameSet := {}) : MetaM Expr.Decls := do
+    (missing : List Name := []) (seen : NameSet := {}) : MetaM (Expr.Decls × List Name) := do
+  checkSystem "reach"
   match cs with
   | [] =>
     let env ← getEnv
-    return ⟨ds.find?, es.find?, fun S => match env.find? S with
+    let structCtor S := match env.find? S with
       | some (.inductInfo { ctors := [k], .. }) => some k
-      | _ => none⟩
+      | _ => none
+    return (⟨ds.find?, es.find?, structCtor⟩, missing.reverse)
   | c :: cs =>
-    if seen.contains c then return ← reach cs ds es seen
+    if seen.contains c then return ← reach cs ds es missing seen
     let seen := seen.insert c
-    if let some e ← elim? c then return ← reach (e.ctors.map (·.1) ++ cs) ds (es.insert c e) seen
-    let some d ← decl? c | return ← reach cs ds es seen
+    if let some e ← elim? c then return ← reach (e.ctors.map (·.1) ++ cs) ds (es.insert c e) missing seen
+    let some d ← decl? c
+      | return ← reach cs ds es (if (← getConstInfo c) matches .inductInfo _ then missing else c :: missing) seen
     let uses := if let .defn b := d then b.getUsedConstants.toList else []
-    reach (uses ++ cs) (ds.insert c d) es seen
+    reach (uses ++ cs) (ds.insert c d) es missing seen
 
-/-- Evaluates `e`. -/
-def run (e : Expr) (fuel : Nat := 10000) : MetaM (Run Expr.Val) := do
+register_option opsem.fuel : Nat := {
+  defValue := 10000
+  descr := "(OpSem) the fuel of `#opsem_eval`"
+}
+
+/-- The outcome of `e`, and the constants without a model that `e` reaches. -/
+def run (e : Expr) : MetaM (Run Expr.Val × List Name) := do
   let e ← prep e
-  return Expr.eval (← reach (e.getUsedConstants.toList ++ [``true, ``false, ``Decidable.intro])) e {} fuel
+  let (Δ, missing) ← reach e.getUsedConstants.toList
+  return (Expr.eval Δ e {} (opsem.fuel.get (← getOptions)), missing)
 
 partial def Expr.Val.show : Val → String
   | .erased => "◾" | .lit (.natVal n) => toString n | .lit (.strVal s) => toString (repr s)

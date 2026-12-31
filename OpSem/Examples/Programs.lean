@@ -54,7 +54,7 @@ def t8 := useP 3 ⟨_, two (Classical.choose exx)⟩
 #opsem_eval t8
 initialize seven : Nat ← pure 7
 def t9 := seven
-/-- info: stuck -/
+/-- info: stuck, no model of OpSem.Examples.seven -/
 #guard_msgs in
 #opsem_eval t9
 inductive N where | z | s (n : N)
@@ -151,7 +151,7 @@ def u7 : Nat := @Eq.rec Nat (ext 1 2) (fun _ _ => Nat) 42 (ext 1 2) rfl
 #opsem_eval u7
 @[noinline] def ignoreFn (_ : Nat → Nat) : Nat := 42
 def u8 : Nat := let f : Nat → Nat := Bool.casesOn true (fun y => y) (let z := ext 1 2; fun y => z + y); ignoreFn f
-/-- info: stuck -/
+/-- info: stuck, no model of OpSem.Examples.ext -/
 #guard_msgs in
 #opsem_eval u8
 def dv := spin 0
@@ -224,7 +224,7 @@ def head := [4, 5, 6].head!
 def table : Array Nat := (List.range 300).toArray
 def look (n : Nat) : Nat := if h : n < table.size then table[n] else 0
 def look3 := look 3
-/-- info: stuck -/
+/-- info: stuck, no model of Array.size, Array.mk, Array.getInternal -/
 #guard_msgs in
 #opsem_eval look3
 
@@ -244,6 +244,14 @@ def userImpl._impl (n : Nat) := n + 4
 @[implemented_by userImpl._impl] def userImpl (n : Nat) := n
 def userOverride._override (n : Nat) := n + 5
 @[implemented_by userOverride._override] def userOverride (n : Nat) := n
+namespace Sibling
+def _impl := 0
+def g._override (n : Nat) := n + 1
+@[implemented_by g._override] def g (n : Nat) := n
+/-- info: 4 -/
+#guard_msgs in
+#opsem_eval g 3
+end Sibling
 inductive Sized where | leaf | node (a b : Sized)
 with
   @[computed_field] size : Sized → Nat | .leaf => 1 | .node a b => a.size + b.size
@@ -256,9 +264,20 @@ with
 /-- info: 2 -/
 #guard_msgs in
 #opsem_eval match Sized.node .leaf (.node .leaf .leaf) with | .node _ (.node ..) => 2 | _ => 1
-/-- info: stuck -/
+/-- info: stuck, no model of OpSem.Examples.Sized.rec -/
 #guard_msgs in
 #opsem_eval Sized.leaf.size
+def Sized.foo._override (_ : Sized) := 99
+@[implemented_by Sized.foo._override] def Sized.foo (_ : Sized) := 1
+/-- info: 99 -/
+#guard_msgs in
+#opsem_eval Sized.foo .leaf
+inductive Doubled where | a (n : Nat) | b (n : Nat)
+with
+  @[computed_field] double : Doubled → Nat | .a n => n + n | .b n => n + 1
+/-- info: 10 -/
+#guard_msgs in
+#opsem_eval (Doubled.a 5).double
 
 /-- info: 5 -/
 #guard_msgs in
@@ -272,6 +291,16 @@ with
 /-- info: 7 -/
 #guard_msgs in
 #opsem_eval And.rec (motive := fun _ => Nat → Nat) (fun _ _ x => x + 3) (And.intro trivial trivial) 4
+@[noinline] def choose (b : Bool) (f : Unit → Nat) : Nat := if b then f () else 7
+/-- info: timeout -/
+#guard_msgs in
+#opsem_eval @Eq.rec Nat 0 (fun _ _ => Nat → Nat) (fun x => choose false fun _ => x) 0 rfl (spin 0)
+/-- info: timeout -/
+#guard_msgs in
+#opsem_eval And.rec (motive := fun _ => Nat → Nat) (fun _ _ x => choose false fun _ => x) (And.intro trivial trivial) (spin 0)
+/-- info: timeout -/
+#guard_msgs in
+#opsem_eval @Nat.noConfusion (Nat → Nat) 1 1 rfl (fun _ x => choose false fun _ => x) (spin 0)
 /-- info: 5 -/
 #guard_msgs in
 #opsem_eval @Nat.noConfusion Nat (Nat.succ (spin 1)) (Nat.succ (spin 1)) rfl (fun _ => 5)
@@ -342,6 +371,30 @@ def nestedOverlaps (a b c : Bool) (n : Nat) : Nat :=
 #guard_msgs in
 #opsem_eval nestedOverlaps false false false 9
 
+def before (n : Nat) := n
+@[noinline] def callsBefore (n : Nat) := before n
+def after' (n : Nat) := n + 4
+@[implemented_by after'] def after (n : Nat) := n
+@[csimp] theorem before_eq : @before = @after := rfl
+/-- info: 5 -/
+#guard_msgs in
+#opsem_eval callsBefore 1
+def self (n : Nat) := n
+@[csimp] theorem self_eq : @self = @self := rfl
+/--
+error: maximum recursion depth has been reached
+use `set_option maxRecDepth <num>` to increase limit
+use `set_option diagnostics true` to get diagnostic information
+-/
+#guard_msgs in
+#opsem_eval self 1
+
+/-- info: 2 -/
+#guard_msgs in
+#opsem_eval Nat.pred 3
+/-- info: 3 -/
+#guard_msgs in
+#opsem_eval Nat.log2 8
 /-- info: (List.cons 14 (List.cons 11 List.nil)) -/
 #guard_msgs in
 #opsem_eval let rec f : Nat → Nat | 0 => 10 | n + 1 => f n + 1; [f 4, f 1]
@@ -376,13 +429,34 @@ context:
 #opsem_eval []
 section
 variable (n : Nat)
-/-- error: cannot evaluate the variable `n` -/
+/-- error: Unknown identifier `n` -/
 #guard_msgs in
 #opsem_eval n + 1
-end
-/-- error: Unknown constant `_opsem` -/
+/-- error: Unknown identifier `n` -/
 #guard_msgs in
-#print _opsem
+#opsem_eval let rec f : Nat → Nat | 0 => n | k + 1 => f k; f 2
+end
+def _opsem := 17
+/-- info: 42 -/
+#guard_msgs in
+#opsem_eval 42
+/--
+error: cannot infer the type of
+  sorry
+-/
+#guard_msgs in
+#opsem_eval sorry
+/-- info: (Add.mk <Nat.add>) -/
+#guard_msgs in
+#opsem_eval (inferInstance : Add Nat)
+/-- info: 0 -/
+#guard_msgs in
+set_option opsem.fuel 100 in
+#opsem_eval count 0
+/-- info: timeout -/
+#guard_msgs in
+set_option opsem.fuel 10 in
+#opsem_eval count 50
 
 end Examples
 
