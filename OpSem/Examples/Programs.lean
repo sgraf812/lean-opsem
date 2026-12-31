@@ -381,13 +381,14 @@ def after' (n : Nat) := n + 4
 #opsem_eval callsBefore 1
 def self (n : Nat) := n
 @[csimp] theorem self_eq : @self = @self := rfl
-/--
-error: maximum recursion depth has been reached
-use `set_option maxRecDepth <num>` to increase limit
-use `set_option diagnostics true` to get diagnostic information
--/
-#guard_msgs in
+/-- maximum number of heartbeats (1000) has been reached -/
+#guard_msgs (substring := true) in
+set_option maxHeartbeats 1000 in
 #opsem_eval self 1
+elab "manyAppends%" : term => (List.range 300).foldlM (init := toExpr [1]) fun e _ => mkAppM ``HAppend.hAppend #[e, toExpr [1]]
+/-- info: 301 -/
+#guard_msgs in
+#opsem_eval List.length manyAppends%
 
 /-- info: 2 -/
 #guard_msgs in
@@ -432,6 +433,12 @@ variable (n : Nat)
 /-- error: Unknown identifier `n` -/
 #guard_msgs in
 #opsem_eval n + 1
+/--
+error: unsolved goals
+⊢ 1 = 2
+-/
+#guard_msgs in
+#opsem_eval (⟨1, by skip⟩ : {n : Nat // n = 2}).1
 /-- error: Unknown identifier `n` -/
 #guard_msgs in
 #opsem_eval let rec f : Nat → Nat | 0 => n | k + 1 => f k; f 2

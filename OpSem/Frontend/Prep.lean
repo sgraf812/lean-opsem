@@ -123,7 +123,7 @@ def reduceElim? (c : Name) (us : List Level) (as : Array Expr) : MetaM (Option E
 
 /-- The program that `toLCNF` compiles for `e`: types and proofs are `◾`, head constants are
 rewritten, and each eliminator has all its arguments and a lambda for each field. -/
-partial def prep (e : Expr) : MetaM Expr := withIncRecDepth do
+partial def prep (e : Expr) : MetaM Expr := do
   checkSystem "prep"
   if e matches .sort _ | .forallE .. then return box
   let t ← inferType e

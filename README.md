@@ -14,7 +14,7 @@ partial def spin (n : Nat) : Nat := spin (n + 1)
 #opsem_eval spin 0          -- timeout
 
 @[extern "c_function"] opaque unknown : Nat → Nat
-#opsem_eval unknown 3       -- stuck
+#opsem_eval unknown 3       -- stuck, no model of unknown
 ```
 
 ## Semantics

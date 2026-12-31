@@ -19,7 +19,9 @@ elab tk:"#opsem_eval " t:term : command => withoutModifyingEnv <| liftTermElabM 
     let e ← instantiateMVars e
     if ← logUnassignedUsingErrorInfos (← getMVars e) then throwAbortTerm
     if (← instantiateMVars (← inferType e)).hasExprMVar then throwError "cannot infer the type of{indentExpr e}"
-    let (v, missing) ← run (← addTerm c e)
+    let e ← addTerm c e
+    if ← MonadLog.hasErrors then throwAbortTerm
+    let (v, missing) ← run e
     let why := match v, missing.take 3 with
       | .stuck, c :: cs => s!", no model of {", ".intercalate ((c :: cs).map toString)}{if missing.length > 3 then ", …" else ""}"
       | _, _ => ""
