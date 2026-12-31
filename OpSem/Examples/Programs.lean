@@ -5,7 +5,6 @@ namespace OpSem
 
 namespace Examples
 
-
 def v (n : Nat) : FVarId := ⟨.num `x n⟩
 def l (n : Nat) (e : LetValue .pure) : LetDecl .pure := ⟨v n, `x, .sort 0, e⟩
 
@@ -15,7 +14,7 @@ def joined : Code .pure :=
     (.let (l 3 (.const `Pair [] #[.fvar (v 2), .fvar (v 2)])) (.return (v 3)))) <|
   .let (l 4 (.lit (.nat 3))) <| .jmp (v 1) #[.fvar (v 4)]
 
-example : LCNF.Pure.eval ⟨fun c => if c = `Pair then some (.ctor 0 2) else none, fun _ => []⟩ joined (fun _ => none) (n + 9) =
+example : LCNF.Pure.eval ⟨fun c => if c = `Pair then some (.ctor 0 2) else none, fun _ => [], fun _ => none⟩ joined (fun _ => none) (n + 9) =
     .ok (.data `Pair [.lit (.nat 3), .lit (.nat 3)]) := rfl
 
 example : Expr.apply Δ .erased a (n + 1) = .ok .erased := rfl
@@ -126,7 +125,6 @@ def t20 := ev 5
 #guard_msgs in
 #opsem_eval t20
 
-
 def u1 : Nat := String.casesOn (motive := fun _ => Nat) "a" (fun _ _ => 42)
 /-- info: 42 -/
 #guard_msgs in
@@ -149,7 +147,7 @@ def u4 := if Col3.r.ctorIdx = Col3.g.ctorIdx then 1 else 2
 #guard_msgs in
 #opsem_eval u4
 def u5 := b"AB"
-/-- info: lit -/
+/-- info: bytes [65, 66] -/
 #guard_msgs in
 #opsem_eval u5
 opaque unknown : Nat → Nat → Nat
@@ -201,7 +199,7 @@ def sparse3 := match Term.app (.lam (.var 0)) (.var 3) with | .app (.lam _) a =>
 #opsem_eval sparse3
 elab "strProj" : term => return .proj ``String 0 (mkStrLit "a")
 def bytes3 : ByteArray := strProj
-/-- info: lit -/
+/-- info: bytes [97] -/
 #guard_msgs in
 #opsem_eval bytes3
 unsafe def erasedBool : Nat := match (unsafeCast True : Bool) with | true => 1 | _ => 2
@@ -245,10 +243,179 @@ def look3 := look 3
 
 /-- `let x₁ := ◾; cases x₁ | _ => x₂`, where `x₁ : T` -/
 def erasedDefault (T : Name) (ks : List (Name × Nat)) : Run LCNF.Pure.Val :=
-  LCNF.Pure.eval ⟨fun _ => none, fun _ => ks⟩ (.let (l 1 .erased) (.cases (.mk T (.sort 0) (v 1)
+  LCNF.Pure.eval ⟨fun _ => none, fun _ => ks, fun _ => none⟩ (.let (l 1 .erased) (.cases (.mk T (.sort 0) (v 1)
     #[.default (.return (v 2))]))) (fun _ => some (.lit (.nat 2))) 9
+/-- `cases true | _ => 2 | true => 3` -/
+example : LCNF.Pure.eval Δ (.cases (.mk ``Bool (.sort 0) (v 1) #[.default (.return (v 2)), .alt ``true #[] (.return (v 3))]))
+    (fun x => if x = v 1 then some (.data ``true []) else if x = v 2 then some (.lit (.nat 2)) else some (.lit (.nat 3))) 9 =
+    .ok (.lit (.nat 3)) := rfl
 example : erasedDefault ``PUnit [(``PUnit.unit, 0)] = .ok (.lit (.nat 2)) := rfl
 example : erasedDefault ``Bool [(``false, 0), (``true, 0)] = .stuck := rfl
+
+structure Private where private mk ::
+  x : Nat
+  y : Nat
+structure Dotted where a.b ::
+  x : Nat
+/-- info: 34 -/
+#guard_msgs in
+#opsem_eval let p : Private := ⟨3, 4⟩; 10 * p.x + p.y
+/-- info: 7 -/
+#guard_msgs in
+#opsem_eval (Dotted.a.b 7).x
+
+def userImpl._impl (n : Nat) := n + 4
+@[implemented_by userImpl._impl] def userImpl (n : Nat) := n
+def userOverride._override (n : Nat) := n + 5
+@[implemented_by userOverride._override] def userOverride (n : Nat) := n
+inductive Sized where | leaf | node (a b : Sized)
+with
+  @[computed_field] size : Sized → Nat | .leaf => 1 | .node a b => a.size + b.size
+/-- info: 7 -/
+#guard_msgs in
+#opsem_eval userImpl 3
+/-- info: 8 -/
+#guard_msgs in
+#opsem_eval userOverride 3
+/-- info: 2 -/
+#guard_msgs in
+#opsem_eval match Sized.node .leaf (.node .leaf .leaf) with | .node _ (.node ..) => 2 | _ => 1
+/-- info: stuck -/
+#guard_msgs in
+#opsem_eval Sized.leaf.size
+
+/-- info: 5 -/
+#guard_msgs in
+#opsem_eval @Eq.ndrec Nat (spin 1) (fun _ => Nat) 5 (spin 1) rfl
+/-- info: 5 -/
+#guard_msgs in
+#opsem_eval @Eq.recOn Nat (spin 1) (fun _ _ => Nat) (spin 1) rfl 5
+/--
+info: Expr: 5
+LCNF: rejected: failed to compile definition, consider marking it as 'noncomputable' because it depends on 'HEq.ndrec', which is 'noncomputable'
+-/
+#guard_msgs in
+#opsem_eval @HEq.ndrec Nat (spin 1) (fun _ => Nat) 5 Nat (spin 1) HEq.rfl
+/-- info: 7 -/
+#guard_msgs in
+#opsem_eval And.rec (motive := fun _ => Nat → Nat) (fun _ _ x => x + 3) (And.intro trivial trivial) 4
+/-- info: 5 -/
+#guard_msgs in
+#opsem_eval @Nat.noConfusion Nat (Nat.succ (spin 1)) (Nat.succ (spin 1)) rfl (fun _ => 5)
+inductive Fields where | mk (n : Nat) (h : n = n) (m : Nat) | none
+/-- info: 5 -/
+#guard_msgs in
+#opsem_eval @Fields.noConfusion Nat (.mk 1 rfl 2) (.mk 1 rfl 2) rfl (fun _ _ => 5)
+/-- info: 5 -/
+#guard_msgs in
+#opsem_eval @Fields.mk.noConfusion Nat 1 rfl 2 1 rfl 2 rfl (fun _ _ => 5)
+noncomputable def varSides (m n : Nat) (h : m = n) := @Nat.noConfusion Nat m n h
+/--
+info: Expr: 5
+LCNF: rejected: failed to compile definition, consider marking it as 'noncomputable' because it depends on 'varSides', which is 'noncomputable'
+-/
+#guard_msgs in
+#opsem_eval let _f := varSides; 5
+@[noinline] def ignore {α : Type} (_ : α) : Nat := 42
+/-- info: 42 -/
+#guard_msgs in
+#opsem_eval ignore (Prod.mk (β := Nat) (spin 1))
+/-- info: 42 -/
+#guard_msgs in
+#opsem_eval ignore (@Empty.rec (fun _ => Nat))
+/--
+info: Expr: stuck
+LCNF: rejected: `lcUnreachable` not supported by code generator; consider marking definition as `noncomputable`
+-/
+#guard_msgs in
+#opsem_eval lcUnreachable (α := Nat)
+structure Indexed (n : Nat) where w : Nat
+/-- info: 42 -/
+#guard_msgs in
+#opsem_eval ignore fun x : Indexed (spin 0) => @Indexed.w (spin 0) x
+/-- info: timeout -/
+#guard_msgs in
+#opsem_eval (Indexed.mk 3 : Indexed (spin 0)).w
+
+inductive Ten | c0 | c1 | c2 | c3 | c4 | c5 | c6 | c7 | c8 | c9
+def nestedDefaults (x0 x1 x2 x3 x4 x5 : Ten) : Nat :=
+  match x0 with
+  | .c0 => 0
+  | _ => match x1 with
+  | .c0 => 1
+  | _ => match x2 with
+  | .c0 => 2
+  | _ => match x3 with
+  | .c0 => 3
+  | _ => match x4 with
+  | .c0 => 4
+  | _ => match x5 with
+  | .c0 => 5
+  | _ => 6
+/-- info: 6 -/
+#guard_msgs in
+#opsem_eval nestedDefaults .c1 .c1 .c1 .c1 .c1 .c1
+def nestedOverlaps (a b c : Bool) (n : Nat) : Nat :=
+  match a, b, c with
+  | true, true, true => 1
+  | _, _, _ => match a, b, c with
+  | true, true, false => 2
+  | _, _, _ => match a, b, c with
+  | true, false, true => 3
+  | _, _, _ => match a, b, c with
+  | true, false, false => 4
+  | _, _, _ => match a, b, c with
+  | false, true, true => 5
+  | _, _, _ => match a, b, c with
+  | false, true, false => 6
+  | _, _, _ => match a, b, c with
+  | false, false, true => 7
+  | _, _, _ => n
+/-- info: 9 -/
+#guard_msgs in
+#opsem_eval nestedOverlaps false false false 9
+
+/-- info: (List.cons 14 (List.cons 11 List.nil)) -/
+#guard_msgs in
+#opsem_eval let rec f : Nat → Nat | 0 => 10 | n + 1 => f n + 1; [f 4, f 1]
+/-- info: timeout -/
+#guard_msgs in
+#opsem_eval (3, spin 0).1
+/--
+info: Expr: timeout
+LCNF: stuck
+-/
+#guard_msgs in
+#opsem_eval withPtrEq 5 5 (fun _ => spin 0 == spin 0) (by simp)
+@[noinline] def getFn (p : (Nat → Nat) × Nat) : Nat → Nat := p.1
+partial def spinFn (n : Nat) : (Nat → Nat) × Nat := spinFn (n + 1)
+@[noinline] def ignoreImplicit (b : Bool) (f : {_ : Nat} → Nat) : Nat := if b then @f 0 else 42
+/--
+info: Expr: 42
+LCNF: timeout
+-/
+#guard_msgs in
+#opsem_eval ignoreImplicit false fun {n} => getFn (spinFn 0) n
+/-- info: timeout -/
+#guard_msgs in
+#opsem_eval let _ := spin 0; fun x : Nat => x
+/-- info: <Nat.add 1> -/
+#guard_msgs in
+#opsem_eval Nat.add 1
+/-- info: <fun> -/
+#guard_msgs in
+#opsem_eval fun (α : Type _) (x : α) => x
+/--
+error: don't know how to synthesize implicit argument `α`
+  @List.nil ?m.1
+context:
+⊢ Type ?u.1
+-/
+#guard_msgs in
+#opsem_eval []
+/-- error: Unknown constant `_opsem` -/
+#guard_msgs in
+#print _opsem
 
 end Examples
 

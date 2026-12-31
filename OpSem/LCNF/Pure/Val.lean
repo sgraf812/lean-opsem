@@ -47,13 +47,12 @@ def Val.toCtor? : Val → Option (Name × List Val)
       [bs.data.toList.foldr (fun b v => .data ``List.cons [.ofByte b, v]) (.data ``List.nil [])]])
   | _ => none
 
-/-- Field `i` of `v` as a value of the structure `S`. The name of a constructor starts with the name
-of its type. -/
-def Val.field? (S : Name) (i : Nat) : Val → Option Val
+/-- Field `i` of `v`, where `k` is the only constructor of the type of `v`. -/
+def Val.field? (k : Name) (i : Nat) : Val → Option Val
   | .erased => some .erased
   | v => do
-    let (k, vs) ← v.toCtor?
-    if k.getPrefix = S then vs[i]? else none
+    let (k', vs) ← v.toCtor?
+    if k' = k then vs[i]? else none
 
 /-- The value of the constant `c` applied to `args`, where `d` declares `c` as a constructor or a
 primitive. With too few arguments, it is a partial application. -/
@@ -67,10 +66,12 @@ def Decl.mkConstApp? (d : Decl) (c : Name) (args : List Val) : Option Val :=
 
 @[simp, grind =] theorem Decl.mkConstApp?_defn : (Decl.defn f).mkConstApp? c args = none := rfl
 
-/-- `ctors T` lists the constructors of the type `T` with their numbers of fields. -/
+/-- `ctors T` lists the constructors of the type `T` with their numbers of fields, and `structCtor`
+maps a structure to its constructor. -/
 structure Decls where
   decls : Name → Option Decl
   ctors : Name → List (Name × Nat)
+  structCtor : Name → Option Name
 
 def Env.set (σ : Env) (x : FVarId) (v : Val) : Env := fun y => if y = x then some v else σ y
 
@@ -86,11 +87,11 @@ def Env.args (σ : Env) (as : Array (Arg .pure)) : Option (List Val) := as.toLis
 
 def paramIds (ps : Array (Param .pure)) : List FVarId := ps.toList.map (·.fvarId)
 
-/-- The alternative for the constructor `k`: its parameters and its code. -/
-def findAlt (k : Name) : List (Alt .pure) → Option Fn
-  | [] => none
-  | .alt k' ps c _ :: as => if k = k' then some ⟨paramIds ps, c⟩ else findAlt k as
-  | .default c :: _ => some ⟨[], c⟩
+/-- The alternative for the constructor `k`: its parameters and its code. The default alternative
+applies if `k` has no alternative. -/
+def findAlt (k : Name) (alts : List (Alt .pure)) : Option Fn :=
+  alts.findSome? (fun | .alt k' ps c _ => if k = k' then some ⟨paramIds ps, c⟩ else none | _ => none) <|>
+  alts.findSome? (fun | .default c => some ⟨[], c⟩ | _ => none)
 
 /-- The alternative for `v`, and the values of its fields. An erased value has the only constructor
 of its type, which has the constructors `ctors`. -/

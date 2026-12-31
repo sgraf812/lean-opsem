@@ -28,23 +28,33 @@ def prims (L : Lang V D B) : List (Name × D) :=
    (``Nat.add, op fun a b => L.nat (a + b)), (``Nat.sub, op fun a b => L.nat (a - b)),
    (``Nat.mul, op fun a b => L.nat (a * b)),
    (``Nat.beq, op fun a b => bool (a == b)), (``Nat.ble, op fun a b => bool (a.ble b)),
+   (``Nat.div, op fun a b => L.nat (a / b)), (``Nat.mod, op fun a b => L.nat (a % b)),
+   (``Nat.pow, op fun a b => L.nat (a ^ b)), (``Nat.gcd, op fun a b => L.nat (a.gcd b)),
+   (``Nat.land, op fun a b => L.nat (a &&& b)), (``Nat.lor, op fun a b => L.nat (a ||| b)),
+   (``Nat.xor, op fun a b => L.nat (a ^^^ b)), (``Nat.shiftLeft, op fun a b => L.nat (a <<< b)),
+   (``Nat.shiftRight, op fun a b => L.nat (a >>> b)),
    (``Nat.decEq, dec (· == ·)), (``Nat.decLt, dec Nat.blt), (``Nat.decLe, dec Nat.ble),
    (``Quot.mk, L.ctor 2 1), (``lcUnreachable, L.prim 0 fun _ => none),
-   (``ByteArray.data, L.prim 1 fun | [v] => L.field ``ByteArray 0 v | _ => none),
-   (``String.toByteArray, L.prim 1 fun | [v] => L.field ``String 0 v | _ => none),
-   (``Quot.lcInv, L.prim 3 fun | [_, _, q] => L.field ``Quot 0 q | _ => none)]
+   (``ByteArray.data, L.prim 1 fun | [v] => L.field ``ByteArray.mk 0 v | _ => none),
+   (``String.toByteArray, L.prim 1 fun | [v] => L.field ``String.ofByteArray 0 v | _ => none),
+   (``Quot.lcInv, L.prim 3 fun | [_, _, q] => L.field ``Quot.mk 0 q | _ => none)]
 
 /-- `fun α r β f h q => f (Quot.lcInv q)`. -/
 def quotLift : Expr :=
   (List.range 6).foldl (init := .app (.bvar 2) (mkApp3 (.const ``Quot.lcInv []) (.bvar 5) (.bvar 4) (.bvar 0)))
-    fun b _ => .lam `x (.mvar ⟨.anonymous⟩) b .default
+    fun b _ => .lam `x box b .default
+
+/-- Whether Lean generated the implementation `c'` of `c`, for a constructor index or because of a
+computed field. -/
+def isGeneratedImpl (env : Environment) (c c' : Name) : Bool :=
+  (isCtorIdxCore? env c).isSome || c' == c ++ `_override && env.contains (c.getPrefix ++ `_impl)
 
 /-- The declaration of `c`, where `body` gives the declaration of an ordinary definition. -/
 def declOf (L : Lang V D B) (body : Name → MetaM (Option B)) (c : Name) : MetaM (Option D) := do
   if let some d := (prims L).lookup c then return some d
   let env ← getEnv
   if (← elim? c).isSome then return none
-  if let some c' := (Compiler.getImplementedBy? env c).filter fun c' => c' != c ++ `_override && c' != c ++ `_impl then
+  if let some c' := (Compiler.getImplementedBy? env c).filter (!isGeneratedImpl env c ·) then
     return some (L.defn (L.alias c'))
   if isExtern env c || hasInitAttr env c then return none
   match env.find? c with
@@ -53,7 +63,8 @@ def declOf (L : Lang V D B) (body : Name → MetaM (Option B)) (c : Name) : Meta
   | some (.defnInfo _) | some (.opaqueInfo _) => return (← body c).map L.defn
   | _ => return none
 
-def sourceBody (c : Name) : MetaM (Option Expr) := do
+/-- The definition of `c` as the compiler sees it. -/
+def body? (c : Name) : MetaM (Option Expr) := do
   let some ci ← CompilerM.run (getDeclInfo? c) | return none
   let some v := ci.value? (allowOpaque := true) | return none
   return some (← prep (← lambdaTelescope v fun xs b => do mkLambdaFVars xs (← etaExpand b)))
@@ -109,30 +120,50 @@ def LCNF.Pure.lang : Lang Val Decl Fn where
   quotLift := ⟨[], .unreach (.sort 0)⟩
   uses | .defn f => (codeConsts {} f.body).toList | _ => []
 
-/-- Evaluates the constant `c` in both languages. -/
-def runBoth (c : Name) (fuel : Nat := 10000) : MetaM (Run Expr.Val × Run LCNF.Pure.Val) := do
-  let roots := [c, ``true, ``false, ``Decidable.intro]
-  let Δ ← reach Expr.lang sourceBody roots
+def structCtor? (env : Environment) (S : Name) : Option Name :=
+  match env.find? S with
+  | some (.inductInfo { ctors := [k], .. }) => some k
+  | _ => none
+
+/-- The constants that the models of primitive functions use. -/
+def primConsts : List Name := [``true, ``false, ``Decidable.intro]
+
+/-- Evaluates `e`. -/
+def run (e : Expr) (fuel : Nat := 10000) : MetaM (Run Expr.Val) := do
+  let e ← prep e
+  let cs := e.getUsedConstants.toList
+  let Δ ← reach Expr.lang body? (cs ++ primConsts)
   let mut es : NameMap Expr.Elim := {}
-  for c in Δ.toList.flatMap fun (_, d) => Expr.lang.uses d do
+  for c in cs ++ Δ.toList.flatMap fun (_, d) => Expr.lang.uses d do
     if let some e ← elim? c then es := es.insert c e
-  let Γ ← reach LCNF.Pure.lang lcnfBody roots
+  return Expr.eval ⟨Δ.find?, es.find?, structCtor? (← getEnv)⟩ e {} fuel
+
+/-- Evaluates the code that `toLCNF` generates for `e`. -/
+def runLCNF (e : Expr) (fuel : Nat := 10000) : MetaM (Run LCNF.Pure.Val) := do
+  let t ← toLCNFType (← inferType e)
+  let code ← CompilerM.run (toLCNF e t)
+  let cs := (codeConsts {} code).toList
+  let Γ ← reach LCNF.Pure.lang lcnfBody (cs ++ primConsts)
   let mut ts : NameMap (List (Name × Nat)) := {}
-  for T in Γ.toList.flatMap fun (_, d) => LCNF.Pure.lang.uses d do
+  for T in cs ++ Γ.toList.flatMap fun (_, d) => LCNF.Pure.lang.uses d do
     if (← getEnv).find? T matches some (.inductInfo _) then
       if let some e ← elim? (mkCasesOnName T) then ts := ts.insert T e.ctors
-  return (Expr.eval ⟨Δ.find?, es.find?⟩ (.const c []) {} fuel, LCNF.Pure.const ⟨Γ.find?, fun T => (ts.find? T).getD []⟩ c fuel)
+  return LCNF.Pure.eval ⟨Γ.find?, fun T => (ts.find? T).getD [], structCtor? (← getEnv)⟩ code (fun _ => none) fuel
 
 partial def Expr.Val.show : Val → String
-  | .erased => "◾" | .lit (.natVal n) => toString n | .lit (.strVal s) => toString (repr s) | .lit _ => "lit"
-  | .data c [] | .pap c [] => toString c
-  | .data c as | .pap c as => s!"({c} {" ".intercalate (as.map Val.show)})"
+  | .erased => "◾" | .lit (.natVal n) => toString n | .lit (.strVal s) => toString (repr s)
+  | .lit (.byteArrayVal b) => s!"bytes {b.toList}"
+  | .data c [] => toString c
+  | .data c as => s!"({c} {" ".intercalate (as.map Val.show)})"
+  | .pap c as => s!"<{" ".intercalate (toString c :: as.map Val.show)}>"
   | .clo .. => "<fun>"
 
 partial def LCNF.Pure.Val.show : Val → String
-  | .erased => "◾" | .lit (.nat n) => toString n | .lit (.str s) => toString (repr s) | .lit _ => "lit"
-  | .data c [] | .pap c [] => toString c
-  | .data c as | .pap c as => s!"({c} {" ".intercalate (as.map Val.show)})"
+  | .erased => "◾" | .lit (.nat n) => toString n | .lit (.str s) => toString (repr s)
+  | .lit (.byteArray b) => s!"bytes {b.toList}" | .lit _ => "lit"
+  | .data c [] => toString c
+  | .data c as => s!"({c} {" ".intercalate (as.map Val.show)})"
+  | .pap c as => s!"<{" ".intercalate (toString c :: as.map Val.show)}>"
   | .clo .. => "<fun>"
 
 def Run.show (f : α → String) : Run α → String

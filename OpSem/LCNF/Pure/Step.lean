@@ -38,7 +38,8 @@ inductive Step : State → State → Prop
   | return : σ x = some v → Step (.eval (.return x) σ κ) (.ret v κ)
   | erased : Step (.evalLet .erased σ κ) (.ret .erased κ)
   | lit : Step (.evalLet (.lit l) σ κ) (.ret (.lit l) κ)
-  | proj : σ x = some v → v.field? S i = some w → Step (.evalLet (.proj S i x) σ κ) (.ret w κ)
+  | proj : σ x = some v → Γ.structCtor S = some k → v.field? k i = some w →
+      Step (.evalLet (.proj S i x) σ κ) (.ret w κ)
   | app : σ f = some v → Env.args σ as = some vs → Step (.evalLet (.fvar f as) σ κ) (.ret v (vs.map .arg ++ κ))
   | constApp : Env.args σ as = some vs → Step (.evalLet (.const c us as) σ κ) (.const c (vs.map .arg ++ κ))
   | delta : Γ.decls c = some (.defn f) → f.params = [] → Step (.const c κ) (.eval f.body (fun _ => none) κ)
@@ -63,7 +64,7 @@ grind_pattern Step.iota => Step Γ, State.eval (.cases c) σ κ, some v, some (f
 grind_pattern Step.return => Step Γ, State.eval (.return x) σ κ, some v
 grind_pattern Step.erased => Step Γ, State.evalLet .erased σ κ
 grind_pattern Step.lit => Step Γ, State.evalLet (.lit l) σ κ
-grind_pattern Step.proj => Step Γ, State.evalLet (.proj S i x) σ κ, some v, some w
+grind_pattern Step.proj => Step Γ, State.evalLet (.proj S i x) σ κ, some v, v.field? k i, some w
 grind_pattern Step.app => Step Γ, State.evalLet (.fvar f as) σ κ, some v, some vs
 grind_pattern Step.constApp => Step Γ, State.evalLet (.const c us as) σ κ, some vs
 grind_pattern Step.delta => Step Γ, State.const c κ, some (Decl.defn f)
@@ -85,7 +86,7 @@ grind_pattern Step.not_normal => Normal (Step Γ) s, Step Γ s t
 @[grind =] theorem normal_return : Normal (Step Γ) (.eval (.return x) σ κ) ↔ σ x = none := by normal_by_cases Step
 @[grind .] theorem normal_unreach : Normal (Step Γ) (.eval (.unreach t) σ κ) := by normal_by_cases Step
 @[grind =] theorem normal_proj : Normal (Step Γ) (.evalLet (.proj S i x) σ κ) ↔
-    ∀ v, σ x = some v → v.field? S i = none := by normal_by_cases Step
+    ∀ v k, σ x = some v → Γ.structCtor S = some k → v.field? k i = none := by normal_by_cases Step
 @[grind =] theorem normal_app : Normal (Step Γ) (.evalLet (.fvar f as) σ κ) ↔
     ∀ v, σ f = some v → Env.args σ as = none := by normal_by_cases Step
 @[grind =] theorem normal_constApp : Normal (Step Γ) (.evalLet (.const c us as) σ κ) ↔ Env.args σ as = none := by normal_by_cases Step

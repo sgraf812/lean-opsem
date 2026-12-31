@@ -40,13 +40,13 @@ grind_pattern Adequate.foldlM => Adequate Γ n, State.ret f (as.map .arg ++ κ),
 theorem adequate (n : Nat) : Adequate Γ n := by
   induction n <;> constructor <;> intro e <;> cases e <;> grind [eval, evalLet, const, apply]
 
-theorem steps_iff : Steps (Step Γ) (.init c) (.ret v []) ↔ ∃ n, const Γ c n = .ok v :=
+theorem steps_iff : Steps (Step Γ) (.eval c σ []) (.ret v []) ↔ ∃ n, eval Γ c σ n = .ok v :=
   Runs.ok_iff Step.deterministic State.normal_of_isFinal (fun _ => rfl)
-    (fun h => (State.ret.inj h).1) fun n => (adequate n).const c []
+    (fun h => (State.ret.inj h).1) fun n => (adequate n).eval c σ []
 
-theorem safe_iff : Safe (Step Γ) State.isFinal (.init c) ↔ ∀ n, const Γ c n ≠ .stuck :=
+theorem safe_iff : Safe (Step Γ) State.isFinal (.eval c σ []) ↔ ∀ n, eval Γ c σ n ≠ .stuck :=
   Runs.safe_iff (ret := .ret) Step.deterministic State.normal_of_isFinal (fun _ => rfl)
-    fun n => (adequate n).const c []
+    fun n => (adequate n).eval c σ []
 
 end LCNF.Pure
 

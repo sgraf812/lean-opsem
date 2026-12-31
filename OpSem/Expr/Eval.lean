@@ -18,24 +18,25 @@ mutual
 def eval (e : Expr) (ρ : Env Val) : Nat → Run Val
   | 0 => .timeout
   | n + 1 =>
-    match Δ.elimApp? e with
-    | some (major, alts) => do
-      let (b, vs) ← selectAlt alts (← eval major ρ n)
-      eval b (ρ.pushN vs) n
-    | none => match e with
-      | .bvar i => ρ.bvars[i]?
-      | .fvar x => ρ.fvars x
-      | .lit l => return .lit l
-      | .lam _ _ b _ => return .clo ρ b
-      | .sort _ | .forallE .. | .mvar _ => return .erased
-      | .mdata _ e => eval e ρ n
-      | .letE _ _ e b _ => do eval b (ρ.push (← eval e ρ n)) n
-      | .proj S i s => do (← eval s ρ n).field? S i
-      | .const c _ => do
-        match ← Δ.decls c with
-        | .defn b => eval b {} n
-        | d => d.mkConstApp? c []
-      | .app f a => do apply (← eval f ρ n) (← eval a ρ n) n
+    match e with
+    | .bvar i => ρ.bvars[i]?
+    | .fvar x => ρ.fvars x
+    | .lit l => return .lit l
+    | .lam _ _ b _ => return .clo ρ b
+    | .sort _ | .forallE .. | .mvar _ => return .erased
+    | .mdata _ e => eval e ρ n
+    | .letE _ _ e b _ => do eval b (ρ.push (← eval e ρ n)) n
+    | .proj S i s => do (← eval s ρ n).field? (← Δ.structCtor S) i
+    | .const c _ => do
+      match ← Δ.decls c with
+      | .defn b => eval b {} n
+      | d => d.mkConstApp? c []
+    | .app f a =>
+      match Δ.elimApp? (.app f a) with
+      | some (major, alts) => do
+        let (b, vs) ← selectAlt alts (← eval major ρ n)
+        eval b (ρ.pushN vs) n
+      | none => do apply (← eval f ρ n) (← eval a ρ n) n
 
 def apply (f a : Val) : Nat → Run Val
   | 0 => .timeout
